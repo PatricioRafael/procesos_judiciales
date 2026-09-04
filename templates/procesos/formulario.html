@@ -99,8 +99,8 @@
 
                 <div class="col-12"><hr></div>
                 <div class="col-12">
-                    <label class="form-label">Documentos <span class="text-muted-gadp small">(opcional, máximo 3 archivos PDF, 5 MB cada uno)</span></label>
-                    <input type="file" name="documentos" multiple accept="application/pdf,.pdf" class="form-control">
+                    <label class="form-label">Documentos <span class="text-muted-gadp small">(opcional, máximo 5 archivos PDF, 5 MB cada uno)</span></label>
+                    <input type="file" name="documentos" id="inputDocumentosCrear" multiple accept="application/pdf,.pdf" class="form-control">
                 </div>
             </div>
 
@@ -164,6 +164,17 @@ function actualizarFormulario() {
 }
 
 selectCategoria.addEventListener("change", actualizarFormulario);
-document.addEventListener("DOMContentLoaded", actualizarFormulario);
+document.addEventListener("DOMContentLoaded", function() {
+    actualizarFormulario();
+    const inputDocs = document.getElementById("inputDocumentosCrear");
+    if (inputDocs) {
+        inputDocs.addEventListener("change", function() {
+            if (this.files.length > 5) {
+                alert("Solo puedes seleccionar como máximo 5 archivos PDF.");
+                this.value = "";
+            }
+        });
+    }
+});
 </script>
 {% endblock %}

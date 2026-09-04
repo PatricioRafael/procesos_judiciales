@@ -146,11 +146,94 @@
 
             <div class="tab-pane fade" id="tab-documentos">
                 <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+                        <span>Documentos adjuntos <span class="badge bg-light text-dark border ms-1">{{ total_docs }}/5</span></span>
+                        {% if puede_editar %}
+                            {% if puede_adjuntar_mas %}
+                            <button type="button" class="btn btn-primary btn-sm text-nowrap" data-bs-toggle="modal" data-bs-target="#modalAdjuntarDocumento">
+                                <i class="bi bi-plus-lg"></i> Adjuntar PDF
+                            </button>
+                            {% else %}
+                            <span class="badge-estado badge-estado-final" style="font-size: .75rem;"><i class="bi bi-lock-fill"></i> Límite alcanzado (5/5)</span>
+                            {% endif %}
+                        {% endif %}
+                    </div>
                     <ul class="list-group list-group-flush">
                         {% for doc in proceso.documentos.all %}
-                        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                            <span class="text-break"><i class="bi bi-file-earmark"></i> {{ doc.descripcion|default:doc.archivo.name }}</span>
-                            <a href="{{ doc.archivo.url }}" class="btn btn-sm btn-outline-secondary flex-shrink-0" target="_blank"><i class="bi bi-download"></i></a>
+                        <li class="list-group-item d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                            <div class="d-flex align-items-center gap-2 overflow-hidden">
+                                <i class="bi bi-file-earmark-pdf fs-4 flex-shrink-0" style="color: var(--color-red);"></i>
+                                <div class="text-truncate">
+                                    <div class="text-break fw-semibold">{{ doc.descripcion|default:doc.archivo.name }}</div>
+                                    <div class="text-muted-gadp small" style="font-size: .75rem;">
+                                        Subido el {{ doc.fecha_subida|date:"d/m/Y H:i" }}{% if doc.subido_por %} por {{ doc.subido_por.get_full_name|default:doc.subido_por.username }}{% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-flex gap-1 flex-shrink-0">
+                                <a href="{% url 'procesos:descargar_documento' doc.pk %}" class="btn btn-sm btn-outline-secondary" title="Descargar archivo PDF">
+                                    <i class="bi bi-download"></i> Descargar
+                                </a>
+                                {% if puede_editar %}
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalCambiarDoc{{ doc.pk }}" title="Cambiar o reemplazar este archivo PDF">
+                                    <i class="bi bi-arrow-repeat"></i> Cambiar
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary text-danger" data-bs-toggle="modal" data-bs-target="#modalEliminarDoc{{ doc.pk }}" title="Eliminar este archivo PDF">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+
+                                <!-- Modal para cambiar/reemplazar documento -->
+                                <div class="modal fade" id="modalCambiarDoc{{ doc.pk }}" tabindex="-1" aria-labelledby="modalCambiarDocLabel{{ doc.pk }}" aria-hidden="true">
+                                    <div class="modal-dialog modal-dialog-centered">
+                                        <form method="post" action="{% url 'procesos:reemplazar_documento' doc.pk %}" enctype="multipart/form-data" class="modal-content">
+                                            {% csrf_token %}
+                                            <div class="modal-header">
+                                                <h6 class="modal-title mb-0 fw-semibold" id="modalCambiarDocLabel{{ doc.pk }}">
+                                                    <i class="bi bi-arrow-repeat me-1" style="color: var(--color-gold);"></i> Actualizar Archivo PDF
+                                                </h6>
+                                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                                            </div>
+                                            <div class="modal-body">
+                                                <p class="small text-muted-gadp mb-3">
+                                                    Estás cambiando el archivo: <br><strong class="text-dark">{{ doc.descripcion|default:doc.archivo.name }}</strong>
+                                                </p>
+                                                <div class="mb-3">
+                                                    <label class="form-label small text-muted-gadp">Seleccionar nuevo archivo PDF <span class="text-muted-gadp">(máximo 5 MB)</span></label>
+                                                    <input type="file" name="nuevo_documento" accept="application/pdf,.pdf" class="form-control" required>
+                                                    <div class="form-text">El archivo anterior será sustituido por este nuevo documento manteniendo el formato oficial.</div>
+                                                </div>
+                                            </div>
+                                            <div class="modal-footer">
+                                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                                <button type="submit" class="btn btn-gold"><i class="bi bi-check-lg"></i> Guardar Cambio</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+
+                                <!-- Modal para confirmar eliminación -->
+                                <div class="modal fade" id="modalEliminarDoc{{ doc.pk }}" tabindex="-1" aria-labelledby="modalEliminarDocLabel{{ doc.pk }}" aria-hidden="true">
+                                    <div class="modal-dialog modal-dialog-centered">
+                                        <form method="post" action="{% url 'procesos:eliminar_documento' doc.pk %}" class="modal-content">
+                                            {% csrf_token %}
+                                            <div class="modal-header">
+                                                <h6 class="modal-title mb-0 fw-semibold" id="modalEliminarDocLabel{{ doc.pk }}" style="color: var(--color-red);">
+                                                    <i class="bi bi-trash me-1"></i> Eliminar Documento
+                                                </h6>
+                                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                                            </div>
+                                            <div class="modal-body">
+                                                <p class="mb-0">¿Estás seguro de que deseas eliminar el documento <strong class="text-dark">{{ doc.descripcion|default:doc.archivo.name }}</strong>? Esta acción liberará un cupo del proceso y no se puede deshacer.</p>
+                                            </div>
+                                            <div class="modal-footer">
+                                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                                <button type="submit" class="btn btn-primary"><i class="bi bi-trash"></i> Sí, Eliminar</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                                {% endif %}
+                            </div>
                         </li>
                         {% empty %}
                         <li class="list-group-item text-muted-gadp">Sin documentos adjuntos</li>
@@ -188,4 +271,46 @@
         </div>
     </div>
 </div>
+
+{% if puede_adjuntar_mas %}
+<!-- Modal para adjuntar documentos PDF -->
+<div class="modal fade" id="modalAdjuntarDocumento" tabindex="-1" aria-labelledby="modalAdjuntarDocumentoLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" action="{% url 'procesos:adjuntar_documento' proceso.pk %}" enctype="multipart/form-data" class="modal-content">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h6 class="modal-title mb-0 fw-semibold" id="modalAdjuntarDocumentoLabel">
+                    <i class="bi bi-file-earmark-arrow-up me-1" style="color: var(--color-red);"></i> Adjuntar Documentos PDF
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small text-muted-gadp">Seleccionar archivo(s) PDF <span class="text-muted-gadp">(máximo {{ cupos_docs }} archivo(s) más, 5 MB c/u)</span></label>
+                    <input type="file" name="documentos" id="inputDocumentosDetalle" data-max="{{ cupos_docs }}" multiple accept="application/pdf,.pdf" class="form-control" required>
+                    <div class="form-text">El proceso ya tiene {{ total_docs }} documento(s). Puedes subir hasta {{ cupos_docs }} más (límite máximo de 5 documentos por expediente).</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-upload"></i> Subir Documentos</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    const inputDetalle = document.getElementById("inputDocumentosDetalle");
+    if (inputDetalle) {
+        inputDetalle.addEventListener("change", function() {
+            const max = parseInt(this.getAttribute("data-max") || "5", 10);
+            if (this.files.length > max) {
+                alert(`No puedes seleccionar más de ${max} archivo(s). El límite total es de 5 documentos por proceso.`);
+                this.value = "";
+            }
+        });
+    }
+});
+</script>
+{% endif %}
 {% endblock %}
