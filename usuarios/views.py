@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.auth.models import User
 from django.contrib.auth.views import LoginView
@@ -20,16 +21,24 @@ class SoloAdministradorMixin(UserPassesTestMixin):
 
 class UsuarioListView(SoloAdministradorMixin, View):
     def get(self, request):
-        filtro = request.GET.get("filtro", "todos")
-        q = request.GET.get("q", "")
+        from django.db.models import Q
 
-        usuarios = User.objects.select_related("perfil").exclude(is_superuser=True).order_by("first_name")
+        filtro = request.GET.get("filtro", "todos")
+        q = request.GET.get("q", "").strip()
+
+        usuarios = User.objects.select_related("perfil").order_by("username")
         if filtro == "abogados":
             usuarios = usuarios.filter(perfil__rol=Perfil.Rol.ABOGADO)
         elif filtro == "admin":
-            usuarios = usuarios.filter(perfil__rol=Perfil.Rol.ADMIN)
+            usuarios = usuarios.filter(Q(perfil__rol=Perfil.Rol.ADMIN) | Q(is_superuser=True))
+
         if q:
-            usuarios = usuarios.filter(first_name__icontains=q) | usuarios.filter(last_name__icontains=q) | usuarios.filter(username__icontains=q)
+            usuarios = usuarios.filter(
+                Q(username__icontains=q)
+                | Q(first_name__icontains=q)
+                | Q(last_name__icontains=q)
+                | Q(email__icontains=q)
+            )
 
         contexto = {
             "usuarios": usuarios,
@@ -68,26 +77,54 @@ class UsuarioCreateView(SoloAdministradorMixin, View):
 class UsuarioUpdateView(SoloAdministradorMixin, View):
     def get(self, request, pk):
         user = get_object_or_404(User, pk=pk)
-        form = UsuarioUpdateForm(initial={
-            "first_name": user.first_name, "last_name": user.last_name, "email": user.email,
-            "rol": user.perfil.rol, "is_active": user.is_active,
-        })
+        rol_actual = getattr(getattr(user, "perfil", None), "rol", Perfil.Rol.ADMIN if user.is_superuser else Perfil.Rol.ABOGADO)
+        form = UsuarioUpdateForm(
+            initial={
+                "username": user.username,
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "email": user.email,
+                "rol": rol_actual,
+                "is_active": user.is_active,
+            },
+            user_instance=user,
+        )
         return render(request, "usuarios/formulario.html", {"form": form, "modo": "editar", "usuario_editado": user})
 
     def post(self, request, pk):
         user = get_object_or_404(User, pk=pk)
-        form = UsuarioUpdateForm(request.POST)
+        form = UsuarioUpdateForm(request.POST, user_instance=user)
         if form.is_valid():
             datos = form.cleaned_data
+            old_username = user.username
+            new_username = datos["username"]
+
+            user.username = new_username
             user.first_name = datos["first_name"]
             user.last_name = datos["last_name"]
             user.email = datos["email"]
             user.is_active = datos["is_active"]
-            user.is_staff = datos["rol"] == Perfil.Rol.ADMIN
+            user.is_staff = datos["rol"] == Perfil.Rol.ADMIN or user.is_superuser
             user.save()
-            user.perfil.rol = datos["rol"]
-            user.perfil.save()
-            messages.success(request, f"Usuario {user.username} actualizado.")
+
+            if hasattr(user, "perfil"):
+                user.perfil.rol = datos["rol"]
+                user.perfil.save()
+            elif not user.is_superuser:
+                Perfil.objects.create(usuario=user, rol=datos["rol"])
+
+            from usuarios.auditoria import registrar
+            detalle_audit = {
+                "usuario_id": user.id,
+                "nombre_completo": user.get_full_name(),
+                "rol": datos["rol"],
+            }
+            if old_username != new_username:
+                detalle_audit["username_anterior"] = old_username
+                detalle_audit["username_nuevo"] = new_username
+
+            registrar("Usuario actualizado", modulo="User Management", detalle=detalle_audit)
+            messages.success(request, f"Usuario '{user.username}' actualizado correctamente.")
             return redirect("usuarios:lista")
         return render(request, "usuarios/formulario.html", {"form": form, "modo": "editar", "usuario_editado": user})
 
@@ -111,6 +148,9 @@ class ResetearPasswordView(SoloAdministradorMixin, View):
 class ToggleActivoView(SoloAdministradorMixin, View):
     def post(self, request, pk):
         user = get_object_or_404(User, pk=pk)
+        if user == request.user:
+            messages.error(request, "No puedes desactivar tu propia cuenta de administrador.")
+            return redirect("usuarios:lista")
         user.is_active = not user.is_active
         user.save(update_fields=["is_active"])
         messages.success(request, f"Usuario {user.username} {'activado' if user.is_active else 'desactivado'}.")
@@ -149,7 +189,12 @@ class AuditoriaListView(SoloAdministradorMixin, View):
         return render(request, "usuarios/auditoria.html", contexto)
 
 
+@login_required
 def exportar_auditoria_csv(request):
+    if not request.user.is_superuser:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied("Solo el administrador puede exportar registros de auditoría.")
+
     import csv
     from django.http import HttpResponse
 

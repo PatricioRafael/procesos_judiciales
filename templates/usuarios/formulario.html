@@ -7,7 +7,7 @@
     <i class="bi bi-arrow-left"></i> Volver a Usuarios
 </a>
 
-<h3 class="mb-4">{% if modo == "crear" %}Nuevo usuario{% else %}Editar: {{ usuario_editado.get_full_name|default:usuario_editado.username }}{% endif %}</h3>
+<h3 class="mb-4">{% if modo == "crear" %}Nuevo usuario{% else %}Editar usuario: <span style="color: var(--color-red);">{{ usuario_editado.username }}</span>{% if usuario_editado.get_full_name %} ({{ usuario_editado.get_full_name }}){% endif %}{% endif %}</h3>
 
 <div class="row justify-content-center">
     <div class="col-md-6">
@@ -27,10 +27,16 @@
                     <label class="form-label">{{ field.label }}</label>
                     {{ field }}
                 {% endif %}
+                {% if field.help_text %}
+                    <div class="form-text text-muted-gadp small">{{ field.help_text }}</div>
+                {% endif %}
                 {{ field.errors }}
             </div>
             {% endfor %}
-            <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Guardar</button>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Guardar</button>
+                <a href="{% url 'usuarios:lista' %}" class="btn btn-outline-secondary">Cancelar</a>
+            </div>
         </form>
     </div>
 </div>

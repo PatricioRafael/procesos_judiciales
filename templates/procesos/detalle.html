@@ -48,56 +48,70 @@
         <div class="tab-content">
             <div class="tab-pane fade show active" id="tab-general">
                 <div class="card p-4">
-                    <h6 class="mb-3">Partes procesales</h6>
-                    <ul class="list-group list-group-flush mb-3">
+                    <h6 class="mb-3 fw-bold"><i class="bi bi-people text-danger me-2"></i> Partes Procesales</h6>
+                    <div class="row g-3 mb-4">
                         {% for pp in proceso.partes.all %}
-                            <li class="list-group-item">
-                                <div class="text-muted-gadp text-uppercase" style="letter-spacing:.06em; font-size:.7rem;">{{ pp.get_rol_display }}</div>
-                                {{ pp.parte.nombre }}
-                            </li>
+                        <div class="col-sm-6">
+                            <div class="p-3 rounded-3 border bg-light h-100">
+                                <span class="badge {% if pp.rol == 'DEMANDANTE' or pp.rol == 'ACTOR' %}badge-estado-activo{% else %}bg-secondary text-white{% endif %} mb-2" style="font-size:0.7rem;">
+                                    {{ pp.get_rol_display }}
+                                </span>
+                                <div class="fw-bold text-dark">{{ pp.parte.nombre }}</div>
+                            </div>
+                        </div>
                         {% empty %}
-                            <li class="list-group-item text-muted-gadp">Sin partes registradas</li>
+                        <div class="col-12">
+                            <p class="text-muted-gadp mb-0 small">Sin partes procesales registradas.</p>
+                        </div>
                         {% endfor %}
-                    </ul>
+                    </div>
 
                     {% if proceso.detalle_contrato %}
-                    <h6 class="mb-3">Detalle de contrato</h6>
-                    <div class="small mb-3">
+                    <h6 class="mb-2 fw-bold"><i class="bi bi-file-earmark-ruled text-danger me-2"></i> Detalle del Contrato</h6>
+                    <div class="p-3 rounded-3 border bg-white small mb-3">
                         <p class="mb-1"><strong>Proyecto:</strong> {{ proceso.detalle_contrato.proyecto|default:"—" }}</p>
                     </div>
                     {% endif %}
 
                     {% if proceso.tipo_proceso %}
-                    <p class="small mb-0"><strong>Tipo de proceso:</strong> {{ proceso.tipo_proceso.nombre }}</p>
+                    <div class="d-flex align-items-center gap-2 small text-muted-gadp pt-2 border-top">
+                        <i class="bi bi-tag"></i>
+                        <span><strong>Tipo de proceso:</strong> {{ proceso.tipo_proceso.nombre }}</span>
+                    </div>
                     {% endif %}
                 </div>
             </div>
 
             <div class="tab-pane fade" id="tab-historial">
-                <div class="card">
-                    <ul class="list-group list-group-flush">
+                <div class="card p-4">
+                    <div class="timeline">
                         {% for item in linea_tiempo %}
-                        <li class="list-group-item">
-                            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start gap-1">
-                                <div class="d-flex gap-2">
-                                    <i class="bi {{ item.icono }} flex-shrink-0" style="color:{{ item.color }};"></i>
-                                    <div>
-                                        <div class="fw-semibold">{{ item.titulo }}</div>
-                                        {% if item.detalle %}<p class="mb-0 small">{{ item.detalle }}</p>{% endif %}
-                                        {% if item.usuario %}
-                                        <div class="text-muted-gadp" style="font-size:.75rem;">
-                                            por {{ item.usuario.get_full_name|default:item.usuario.username }}
-                                        </div>
-                                        {% endif %}
-                                    </div>
-                                </div>
-                                <span class="text-muted-gadp small text-nowrap flex-shrink-0">{{ item.fecha_visible|date:"d/m/Y" }}</span>
+                        <div class="timeline-item">
+                            <div class="timeline-marker" style="border-color:{{ item.color|default:'var(--color-red)' }}; color:{{ item.color|default:'var(--color-red)' }};">
+                                <i class="bi {{ item.icono }}"></i>
                             </div>
-                        </li>
+                            <div class="timeline-content">
+                                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start gap-1 mb-1">
+                                    <span class="fw-bold" style="color:var(--color-ink);">{{ item.titulo }}</span>
+                                    <span class="badge bg-light text-secondary border small">{{ item.fecha_visible|date:"d/m/Y" }}</span>
+                                </div>
+                                {% if item.detalle %}
+                                <p class="mb-1 small text-secondary">{{ item.detalle }}</p>
+                                {% endif %}
+                                {% if item.usuario %}
+                                <div class="text-muted-gadp small" style="font-size:.75rem;">
+                                    <i class="bi bi-person me-1"></i>Registrado por {{ item.usuario.get_full_name|default:item.usuario.username }}
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
                         {% empty %}
-                        <li class="list-group-item text-muted-gadp">Sin movimientos registrados</li>
+                        <div class="text-center text-muted-gadp py-4">
+                            <i class="bi bi-clock-history fs-3 d-block mb-1"></i>
+                            Sin movimientos ni actuaciones registradas todavía.
+                        </div>
                         {% endfor %}
-                    </ul>
+                    </div>
                 </div>
             </div>
 
@@ -160,13 +174,16 @@
                     </div>
                     <ul class="list-group list-group-flush">
                         {% for doc in proceso.documentos.all %}
+                        {% if doc.estado != "eliminado" %}
                         <li class="list-group-item d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
                             <div class="d-flex align-items-center gap-2 overflow-hidden">
                                 <i class="bi bi-file-earmark-pdf fs-4 flex-shrink-0" style="color: var(--color-red);"></i>
                                 <div class="text-truncate">
-                                    <div class="text-break fw-semibold">{{ doc.descripcion|default:doc.archivo.name }}</div>
+                                    <div class="text-break fw-semibold">{{ doc.nombre_documento|default:doc.descripcion|default:doc.nombre_original }}</div>
                                     <div class="text-muted-gadp small" style="font-size: .75rem;">
-                                        Subido el {{ doc.fecha_subida|date:"d/m/Y H:i" }}{% if doc.subido_por %} por {{ doc.subido_por.get_full_name|default:doc.subido_por.username }}{% endif %}
+                                        <span class="text-secondary">Original: {{ doc.nombre_original|default:doc.archivo.name }}</span>
+                                        {% if doc.tamanio %} · {{ doc.tamanio_humano }}{% endif %}
+                                        · Subido el {{ doc.fecha_subida|date:"d/m/Y H:i" }}{% if doc.subido_por %} por {{ doc.subido_por.get_full_name|default:doc.subido_por.username }}{% endif %}
                                     </div>
                                 </div>
                             </div>
@@ -175,37 +192,37 @@
                                     <i class="bi bi-download"></i> Descargar
                                 </a>
                                 {% if puede_editar %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalCambiarDoc{{ doc.pk }}" title="Cambiar o reemplazar este archivo PDF">
-                                    <i class="bi bi-arrow-repeat"></i> Cambiar
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalRenombrarDoc{{ doc.pk }}" title="Cambiar nombre descriptivo del documento">
+                                    <i class="bi bi-pencil"></i> Renombrar
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary text-danger" data-bs-toggle="modal" data-bs-target="#modalEliminarDoc{{ doc.pk }}" title="Eliminar este archivo PDF">
                                     <i class="bi bi-trash"></i>
                                 </button>
 
-                                <!-- Modal para cambiar/reemplazar documento -->
-                                <div class="modal fade" id="modalCambiarDoc{{ doc.pk }}" tabindex="-1" aria-labelledby="modalCambiarDocLabel{{ doc.pk }}" aria-hidden="true">
+                                <!-- Modal para renombrar documento -->
+                                <div class="modal fade" id="modalRenombrarDoc{{ doc.pk }}" tabindex="-1" aria-labelledby="modalRenombrarDocLabel{{ doc.pk }}" aria-hidden="true">
                                     <div class="modal-dialog modal-dialog-centered">
-                                        <form method="post" action="{% url 'procesos:reemplazar_documento' doc.pk %}" enctype="multipart/form-data" class="modal-content">
+                                        <form method="post" action="{% url 'procesos:renombrar_documento' doc.pk %}" class="modal-content">
                                             {% csrf_token %}
                                             <div class="modal-header">
-                                                <h6 class="modal-title mb-0 fw-semibold" id="modalCambiarDocLabel{{ doc.pk }}">
-                                                    <i class="bi bi-arrow-repeat me-1" style="color: var(--color-gold);"></i> Actualizar Archivo PDF
+                                                <h6 class="modal-title mb-0 fw-semibold" id="modalRenombrarDocLabel{{ doc.pk }}">
+                                                    <i class="bi bi-pencil me-1" style="color: var(--color-gold);"></i> Renombrar Documento
                                                 </h6>
                                                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                                             </div>
                                             <div class="modal-body">
-                                                <p class="small text-muted-gadp mb-3">
-                                                    Estás cambiando el archivo: <br><strong class="text-dark">{{ doc.descripcion|default:doc.archivo.name }}</strong>
-                                                </p>
                                                 <div class="mb-3">
-                                                    <label class="form-label small text-muted-gadp">Seleccionar nuevo archivo PDF <span class="text-muted-gadp">(máximo 5 MB)</span></label>
-                                                    <input type="file" name="nuevo_documento" accept="application/pdf,.pdf" class="form-control" required>
-                                                    <div class="form-text">El archivo anterior será sustituido por este nuevo documento manteniendo el formato oficial.</div>
+                                                    <label class="form-label small text-muted-gadp">Nombre descriptivo del documento</label>
+                                                    <input type="text" name="nuevo_nombre" class="form-control" value="{{ doc.nombre_documento|default:doc.descripcion }}" required maxlength="200">
+                                                    <div class="form-text">Este nombre se usará al mostrar y descargar el archivo. El archivo físico interno no se modifica.</div>
                                                 </div>
+                                                <p class="small text-muted-gadp mb-0">
+                                                    Archivo original: <strong class="text-dark">{{ doc.nombre_original|default:doc.archivo.name }}</strong>
+                                                </p>
                                             </div>
                                             <div class="modal-footer">
                                                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                                                <button type="submit" class="btn btn-gold"><i class="bi bi-check-lg"></i> Guardar Cambio</button>
+                                                <button type="submit" class="btn btn-gold"><i class="bi bi-check-lg"></i> Guardar Nombre</button>
                                             </div>
                                         </form>
                                     </div>
@@ -223,7 +240,7 @@
                                                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                                             </div>
                                             <div class="modal-body">
-                                                <p class="mb-0">¿Estás seguro de que deseas eliminar el documento <strong class="text-dark">{{ doc.descripcion|default:doc.archivo.name }}</strong>? Esta acción liberará un cupo del proceso y no se puede deshacer.</p>
+                                                <p class="mb-0">¿Estás seguro de que deseas eliminar el documento <strong class="text-dark">{{ doc.nombre_documento|default:doc.descripcion|default:doc.nombre_original }}</strong>? Esta acción liberará un cupo del proceso.</p>
                                             </div>
                                             <div class="modal-footer">
                                                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -235,6 +252,7 @@
                                 {% endif %}
                             </div>
                         </li>
+                        {% endif %}
                         {% empty %}
                         <li class="list-group-item text-muted-gadp">Sin documentos adjuntos</li>
                         {% endfor %}
@@ -286,7 +304,12 @@
             </div>
             <div class="modal-body">
                 <div class="mb-3">
-                    <label class="form-label small text-muted-gadp">Seleccionar archivo(s) PDF <span class="text-muted-gadp">(máximo {{ cupos_docs }} archivo(s) más, 5 MB c/u)</span></label>
+                    <label class="form-label small text-muted-gadp">Nombre descriptivo <span class="text-muted-gadp">(opcional, si subes 1 documento)</span></label>
+                    <input type="text" name="nombre_documento" class="form-control" placeholder="Ej. Contrato de arrendamiento 2026" maxlength="200">
+                    <div class="form-text">Si lo dejas en blanco, se utilizará el nombre original del archivo.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small text-muted-gadp">Seleccionar archivo(s) PDF <span class="text-muted-gadp">(máximo {{ cupos_docs }} archivo(s) más, 10 MB c/u)</span></label>
                     <input type="file" name="documentos" id="inputDocumentosDetalle" data-max="{{ cupos_docs }}" multiple accept="application/pdf,.pdf" class="form-control" required>
                     <div class="form-text">El proceso ya tiene {{ total_docs }} documento(s). Puedes subir hasta {{ cupos_docs }} más (límite máximo de 5 documentos por expediente).</div>
                 </div>

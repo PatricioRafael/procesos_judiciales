@@ -12,6 +12,7 @@ urlpatterns = [
     path("calendario/nuevo/", views.AgregarEventoView.as_view(), name="agregar_evento"),
     path("documentos/", views.DocumentosGlobalView.as_view(), name="documentos"),
     path("documentos/<int:pk>/descargar/", views.descargar_documento, name="descargar_documento"),
+    path("documentos/<int:pk>/renombrar/", views.renombrar_documento, name="renombrar_documento"),
     path("documentos/<int:pk>/reemplazar/", views.reemplazar_documento, name="reemplazar_documento"),
     path("documentos/<int:pk>/eliminar/", views.eliminar_documento, name="eliminar_documento"),
     path("<int:pk>/documentos/adjuntar/", views.adjuntar_documento_proceso, name="adjuntar_documento"),

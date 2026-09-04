@@ -4,76 +4,106 @@
 {% block nav_dashboard %}active{% endblock %}
 
 {% block content %}
-<p class="text-muted-gadp mb-4">Panorama actual de procesos judiciales del GADP.</p>
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <h3 class="mb-1">Panel de Control Judicial</h3>
+        <p class="text-muted-gadp mb-0">Monitoreo ejecutivo y estado operativo de expedientes del Gobierno Autónomo Departamental de Potosí.</p>
+    </div>
+    <div class="d-flex gap-2 flex-shrink-0">
+        <a href="{% url 'procesos:calendario' %}" class="btn btn-outline-secondary">
+            <i class="bi bi-calendar3 me-1"></i> Calendario
+        </a>
+        {% if not user.perfil.es_secretario %}
+        <a href="{% url 'procesos:crear' %}" class="btn btn-primary">
+            <i class="bi bi-plus-lg me-1"></i> Nuevo Proceso
+        </a>
+        {% endif %}
+    </div>
+</div>
 
 <div class="row g-3 mb-4">
-    <div class="col-md-3">
+    <div class="col-sm-6 col-xl-3">
         <div class="stat-card">
-            <div class="d-flex justify-content-between align-items-start">
-                <span class="stat-label">Total<br>procesos</span>
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="stat-label">Total Procesos</span>
                 <div class="stat-icon" style="background:var(--color-red-soft); color:var(--color-red);">
                     <i class="bi bi-folder2"></i>
                 </div>
             </div>
-            <div class="stat-value mt-2">{{ total_procesos }}</div>
+            <div class="stat-value">{{ total_procesos }}</div>
+            <div class="small text-muted-gadp mt-2">
+                <span class="text-success fw-semibold"><i class="bi bi-check2"></i> {{ total_activos }} activos</span> en el sistema
+            </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-sm-6 col-xl-3">
         <div class="stat-card">
-            <div class="d-flex justify-content-between align-items-start">
-                <span class="stat-label">Casos en<br>apelación</span>
-                <div class="stat-icon" style="background:#fdf6e8; color:var(--color-gold);">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="stat-label">En Apelación</span>
+                <div class="stat-icon" style="background:var(--color-gold-soft); color:var(--color-gold);">
                     <i class="bi bi-bank2"></i>
                 </div>
             </div>
-            <div class="stat-value mt-2">{{ casos_apelacion }}</div>
+            <div class="stat-value">{{ casos_apelacion }}</div>
+            <div class="small text-muted-gadp mt-2">
+                Instancias de segunda revisión
+            </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-sm-6 col-xl-3">
         <div class="stat-card">
-            <div class="d-flex justify-content-between align-items-start">
-                <span class="stat-label">Tareas<br>pendientes</span>
-                <div class="stat-icon" style="background:var(--color-red-soft); color:var(--color-red);">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="stat-label">Tareas Pendientes</span>
+                <div class="stat-icon" style="background:var(--color-amber-soft); color:var(--color-amber);">
                     <i class="bi bi-clipboard-check"></i>
                 </div>
             </div>
-            <div class="stat-value mt-2">{{ tareas_pendientes }}</div>
+            <div class="stat-value">{{ tareas_pendientes }}</div>
+            <div class="small text-muted-gadp mt-2">
+                Acciones futuras por atender
+            </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-sm-6 col-xl-3">
         <div class="stat-card">
-            <div class="d-flex justify-content-between align-items-start">
-                <span class="stat-label">Procesos<br>concluidos</span>
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="stat-label">Procesos Concluidos</span>
                 <div class="stat-icon" style="background:var(--color-green-soft); color:var(--color-green);">
                     <i class="bi bi-check-circle"></i>
                 </div>
             </div>
-            <div class="stat-value mt-2">{{ procesos_concluidos }}</div>
+            <div class="stat-value">{{ procesos_concluidos }}</div>
+            <div class="small text-muted-gadp mt-2">
+                Con sentencia o resolución final
+            </div>
         </div>
     </div>
 </div>
 
-<div class="row g-3">
-    <div class="col-md-5">
+<div class="row g-4 mb-4">
+    <div class="col-lg-5">
         <div class="card p-4 h-100">
-            <h6 class="mb-3"><i class="bi bi-pie-chart"></i> Procesos por Estado</h6>
-            <div class="d-flex align-items-center gap-4 flex-wrap">
-                <div style="width:150px;height:150px;border-radius:50%;position:relative;flex-shrink:0;
-                    background: conic-gradient({{ gradiente_estados }});">
-                    <div style="position:absolute;top:20%;left:20%;right:20%;bottom:20%;background:#fff;border-radius:50%;
-                        display:flex;align-items:center;justify-content:center;flex-direction:column;">
-                        <strong style="font-size:1.4rem;">{{ total_procesos }}</strong>
-                        <span class="text-muted-gadp small">Total</span>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="mb-0 fw-bold"><i class="bi bi-pie-chart text-danger me-2"></i> Procesos por Estado</h6>
+                <span class="badge bg-light text-dark border">{{ total_procesos }} total</span>
+            </div>
+            <div class="d-flex align-items-center justify-content-center gap-4 flex-wrap py-2">
+                <div style="width:154px; height:154px; border-radius:50%; position:relative; flex-shrink:0;
+                    background: conic-gradient({{ gradiente_estados }}); box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
+                    <div style="position:absolute; top:22%; left:22%; right:22%; bottom:22%; background:#fff; border-radius:50%;
+                        display:flex; align-items:center; justify-content:center; flex-direction:column; box-shadow: inset 0 2px 4px rgba(0,0,0,0.05);">
+                        <strong style="font-size:1.45rem; color:var(--color-ink);">{{ total_procesos }}</strong>
+                        <span class="text-muted-gadp small" style="font-size:0.75rem;">Casos</span>
                     </div>
                 </div>
-                <div style="flex:1; min-width:170px;">
+                <div style="flex:1; min-width:180px;">
                     {% for s in segmentos_estado %}
-                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                         <div class="d-flex align-items-center gap-2">
-                            <span style="width:10px;height:10px;border-radius:50%;background:{{ s.color }};display:inline-block;flex-shrink:0;"></span>
-                            <span class="small">{{ s.nombre }}</span>
+                            <span style="width:11px; height:11px; border-radius:50%; background:{{ s.color }}; display:inline-block; flex-shrink:0; box-shadow: 0 0 0 2px #fff;"></span>
+                            <span class="small fw-semibold text-truncate" style="max-width:120px;">{{ s.nombre }}</span>
                         </div>
-                        <span class="small text-muted-gadp text-nowrap">{{ s.cantidad }} · {{ s.porcentaje }}%</span>
+                        <span class="badge bg-light text-dark border small">{{ s.cantidad }} ({{ s.porcentaje }}%)</span>
                     </div>
                     {% empty %}
                     <p class="text-muted-gadp small mb-0">No hay procesos registrados todavía.</p>
@@ -82,20 +112,112 @@
             </div>
         </div>
     </div>
-    <div class="col-md-7">
+    <div class="col-lg-7">
         <div class="card p-4 h-100">
-            <h6 class="mb-3"><i class="bi bi-bar-chart"></i> Procesos por Categoría</h6>
-            {% for c in categorias_con_total %}
-            <div class="mb-2">
-                <div class="d-flex justify-content-between small mb-1">
-                    <span>{{ c.nombre }}</span>
-                    <span class="text-muted-gadp">{{ c.total_procesos }}</span>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="mb-0 fw-bold"><i class="bi bi-bar-chart text-danger me-2"></i> Procesos por Categoría</h6>
+                <a href="{% url 'procesos:listado' %}" class="small text-decoration-none">Ver todos <i class="bi bi-chevron-right"></i></a>
+            </div>
+            <div class="d-flex flex-column justify-content-around h-100 py-1">
+                {% for c in categorias_con_total %}
+                <div class="mb-2">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span class="fw-semibold">{{ c.nombre }}</span>
+                        <span class="text-muted-gadp fw-bold">{{ c.total_procesos }} expediente{{ c.total_procesos|pluralize }}</span>
+                    </div>
+                    <div style="background:var(--color-border-subtle); border-radius:999px; height:9px; overflow:hidden;">
+                        <div style="background:linear-gradient(90deg, var(--color-red) 0%, #b91c1c 100%); width:{{ c.porcentaje_barra }}%; height:9px; border-radius:999px; transition: width 0.5s ease;"></div>
+                    </div>
                 </div>
-                <div style="background:var(--color-bg); border-radius:.4rem; height:8px;">
-                    <div style="background:var(--color-red); width:{{ c.porcentaje_barra }}%; height: 8px; border-radius:.4rem;"></div>
+                {% empty %}
+                <p class="text-muted-gadp small mb-0">No se encontraron categorías con procesos.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-clock-history me-1 text-danger"></i> Expedientes Registrados Recientemente</span>
+                <a href="{% url 'procesos:listado' %}" class="small text-decoration-none">Ver catálogo completo <i class="bi bi-chevron-right"></i></a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>NUREJ</th>
+                            <th>Partes</th>
+                            <th>Estado</th>
+                            <th class="text-end">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in ultimos_procesos %}
+                        <tr>
+                            <td>
+                                <div class="fw-bold" style="color:var(--color-ink);">{{ p.nurej|default:p.nro_correlativo }}</div>
+                                <div class="small text-muted-gadp">{{ p.categoria.nombre }}</div>
+                            </td>
+                            <td>
+                                {% with activa=p.partes_activas.first pasiva=p.partes_pasivas.first %}
+                                <div class="small fw-semibold">{{ activa.parte.nombre|default:"GADP" }}</div>
+                                <div class="small text-muted-gadp">vs. {{ pasiva.parte.nombre|default:"—" }}</div>
+                                {% endwith %}
+                            </td>
+                            <td>
+                                <span class="badge-estado {% if p.estado_actual.es_final %}badge-estado-final{% else %}badge-estado-activo{% endif %}">
+                                    <i class="bi bi-circle-fill"></i> {{ p.estado_actual.nombre }}
+                                </span>
+                            </td>
+                            <td class="text-end">
+                                <a href="{% url 'procesos:detalle' p.pk %}" class="btn btn-sm btn-outline-secondary" title="Ver Expediente">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="4" class="text-center text-muted-gadp py-4">No hay procesos recientes.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-calendar-check me-1 text-danger"></i> Próximas Tareas y Plazos</span>
+                <a href="{% url 'procesos:calendario' %}" class="small text-decoration-none">Ver calendario <i class="bi bi-chevron-right"></i></a>
+            </div>
+            <div class="p-3">
+                <div class="d-flex flex-column gap-2">
+                    {% for a in proximas_acciones %}
+                    <a href="{% url 'procesos:detalle' a.proceso.pk %}" class="card p-2 text-decoration-none text-dark border hover-shadow-sm" style="background:#fafafa;">
+                        <div class="d-flex align-items-start justify-content-between gap-2">
+                            <div>
+                                <div class="fw-semibold small text-truncate" style="max-width:240px;">{{ a.descripcion }}</div>
+                                <div class="small text-muted-gadp">
+                                    <i class="bi bi-folder2 me-1"></i>{{ a.proceso.nurej|default:a.proceso.nro_correlativo }}
+                                </div>
+                            </div>
+                            <span class="badge-estado badge-estado-espera flex-shrink-0" style="font-size:0.72rem;">
+                                <i class="bi bi-clock me-1"></i>{{ a.fecha_limite|date:"d/m/Y" }}
+                            </span>
+                        </div>
+                    </a>
+                    {% empty %}
+                    <p class="text-muted-gadp small mb-0 py-3 text-center">
+                        <i class="bi bi-check2-all fs-4 d-block mb-1 text-success"></i>
+                        No hay tareas pendientes en este momento.
+                    </p>
+                    {% endfor %}
                 </div>
             </div>
-            {% endfor %}
         </div>
     </div>
 </div>

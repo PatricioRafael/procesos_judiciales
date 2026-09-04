@@ -56,21 +56,41 @@
     <div class="table-responsive">
         <table class="table table-hover mb-0">
             <thead>
-                <tr><th>Nombre completo</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th class="text-end">Acciones</th></tr>
+                <tr>
+                    <th>Usuario</th>
+                    <th>Nombre completo</th>
+                    <th>Rol</th>
+                    <th>Estado</th>
+                    <th>Último acceso</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
             </thead>
             <tbody>
                 {% for u in usuarios %}
                 <tr>
                     <td>
                         <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-person-badge text-muted-gadp"></i>
+                            <span class="fw-bold" style="color: var(--color-ink);">{{ u.username }}</span>
+                            {% if u == request.user %}
+                                <span class="badge bg-secondary ms-1" style="font-size: .65rem;">Tú</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
                             <div class="avatar-circle" style="width:34px;height:34px;font-size:.8rem;">{{ u.first_name|first|upper|default:u.username|first|upper }}</div>
                             <div>
-                                <div class="fw-semibold">{{ u.get_full_name|default:u.username }}</div>
+                                <div class="fw-semibold">{{ u.get_full_name|default:"—" }}</div>
                                 <div class="text-muted-gadp small">{{ u.email|default:"—" }}</div>
                             </div>
                         </div>
                     </td>
-                    <td><span class="badge bg-light text-dark border">{{ u.perfil.get_rol_display }}</span></td>
+                    <td>
+                        <span class="badge bg-light text-dark border">
+                            {% if u.is_superuser %}Administrador{% else %}{{ u.perfil.get_rol_display|default:"Sin rol" }}{% endif %}
+                        </span>
+                    </td>
                     <td>
                         {% if u.is_active %}
                             <span class="text-success"><i class="bi bi-circle-fill" style="font-size:.5rem;"></i> Activo</span>
@@ -82,16 +102,18 @@
                     <td class="text-end">
                         <a href="{% url 'usuarios:editar' u.pk %}" class="btn btn-sm btn-outline-secondary" title="Editar"><i class="bi bi-pencil"></i></a>
                         <a href="{% url 'usuarios:resetear_password' u.pk %}" class="btn btn-sm btn-outline-secondary" title="Restablecer contraseña"><i class="bi bi-arrow-counterclockwise"></i></a>
+                        {% if u != request.user %}
                         <form method="post" action="{% url 'usuarios:toggle_activo' u.pk %}" class="d-inline">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-sm btn-outline-{% if u.is_active %}danger{% else %}success{% endif %}" title="{% if u.is_active %}Desactivar{% else %}Activar{% endif %}">
                                 <i class="bi bi-{% if u.is_active %}slash-circle{% else %}check-circle{% endif %}"></i>
                             </button>
                         </form>
+                        {% endif %}
                     </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="5" class="text-center text-muted-gadp py-4">No hay usuarios registrados todavía.</td></tr>
+                <tr><td colspan="6" class="text-center text-muted-gadp py-4">No hay usuarios registrados todavía.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

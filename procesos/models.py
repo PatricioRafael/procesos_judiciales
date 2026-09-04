@@ -1,3 +1,4 @@
+import uuid
 from django.conf import settings
 from django.db import models
 from django.urls import reverse
@@ -132,12 +133,35 @@ class AccionFutura(models.Model):
         return f"{self.descripcion[:60]} ({self.proceso})"
 
 
+def ruta_almacenamiento_pdf(instance, filename):
+    from django.utils import timezone
+    ahora = timezone.localtime(timezone.now()) if getattr(settings, "USE_TZ", False) else timezone.now()
+    uuid_str = instance.uuid if hasattr(instance, "uuid") and instance.uuid else uuid.uuid4()
+    return f"pdf/{ahora.strftime('%Y/%m/%d')}/{uuid_str}.pdf"
+
+
 class DocumentoProceso(models.Model):
+    class Estado(models.TextChoices):
+        ACTIVO = "activo", "Activo"
+        INACTIVO = "inactivo", "Inactivo"
+        ELIMINADO = "eliminado", "Eliminado"
+
     proceso = models.ForeignKey(Proceso, on_delete=models.CASCADE, related_name="documentos")
-    archivo = models.FileField(upload_to="procesos/%Y/%m/")
-    descripcion = models.CharField(max_length=255, blank=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)
+    nombre_documento = models.CharField(max_length=255, blank=True, verbose_name="Nombre descriptivo")
+    nombre_original = models.CharField(max_length=255, blank=True, verbose_name="Nombre original")
+    nombre_archivo_fisico = models.CharField(max_length=255, blank=True, verbose_name="Nombre físico")
+    ruta_archivo = models.CharField(max_length=500, blank=True, verbose_name="Ruta física")
+    archivo = models.FileField(upload_to=ruta_almacenamiento_pdf, max_length=500)
+    extension = models.CharField(max_length=10, default="pdf")
+    mime_type = models.CharField(max_length=100, default="application/pdf")
+    tamanio = models.BigIntegerField(default=0, verbose_name="Tamaño en bytes")
+    hash_sha256 = models.CharField(max_length=64, db_index=True, blank=True, default="", verbose_name="Hash SHA-256")
     subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
     fecha_subida = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.ACTIVO)
+    descripcion = models.CharField(max_length=255, blank=True)
 
     class Meta:
         verbose_name = "Documento del proceso"
@@ -145,7 +169,30 @@ class DocumentoProceso(models.Model):
         ordering = ["-fecha_subida"]
 
     def __str__(self):
-        return self.descripcion or self.archivo.name
+        return self.nombre_documento or self.descripcion or self.nombre_original or str(self.uuid)
+
+    @property
+    def nombre_descarga(self):
+        nombre = self.nombre_documento or self.descripcion or self.nombre_original or f"documento_{self.id}"
+        if not nombre.lower().endswith(".pdf"):
+            return f"{nombre}.pdf"
+        return nombre
+
+    @property
+    def tamanio_humano(self):
+        bytes_val = self.tamanio
+        if not bytes_val and self.archivo:
+            try:
+                bytes_val = self.archivo.size
+            except Exception:
+                bytes_val = 0
+        if not bytes_val:
+            return "0 B"
+        for unidad in ['B', 'KB', 'MB', 'GB']:
+            if bytes_val < 1024.0:
+                return f"{bytes_val:.1f} {unidad}" if unidad != 'B' else f"{bytes_val} B"
+            bytes_val /= 1024.0
+        return f"{bytes_val:.1f} TB"
     
 class Evento(models.Model):
 

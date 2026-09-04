@@ -15,7 +15,9 @@
         <table class="table table-hover mb-0">
             <thead>
                 <tr>
-                    <th>Nombre del Archivo</th>
+                    <th>Documento</th>
+                    <th>Nombre Original</th>
+                    <th>Tamaño</th>
                     <th>Expediente / NUREJ</th>
                     <th>Fecha de Subida</th>
                     <th>Subido Por</th>
@@ -26,31 +28,71 @@
                 {% for doc in documentos %}
                 <tr>
                     <td>
-                        <i class="bi bi-file-earmark-pdf me-2 fs-5 align-middle" style="color: var(--color-red);"></i>
-                        <span class="fw-semibold">{{ doc.descripcion|default:doc.archivo.name }}</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-file-earmark-pdf fs-4 flex-shrink-0" style="color: var(--color-red);"></i>
+                            <div>
+                                <span class="fw-semibold text-dark">{{ doc.nombre_documento|default:doc.descripcion|default:doc.nombre_original }}</span>
+                            </div>
+                        </div>
                     </td>
+                    <td class="text-muted-gadp small">{{ doc.nombre_original|default:doc.archivo.name }}</td>
+                    <td class="small">{{ doc.tamanio_humano }}</td>
                     <td>
-                        <a href="{% url 'procesos:detalle' doc.proceso.pk %}">
+                        <a href="{% url 'procesos:detalle' doc.proceso.pk %}" class="fw-semibold text-decoration-none">
                             {{ doc.proceso.nurej|default:doc.proceso.nro_correlativo }}
                         </a>
                     </td>
                     <td class="text-muted-gadp small">{{ doc.fecha_subida|date:"d/m/Y H:i" }}</td>
                     <td>
                         {% if doc.subido_por %}
-                            {{ doc.subido_por.get_full_name|default:doc.subido_por.username }}
+                            <span class="small">{{ doc.subido_por.get_full_name|default:doc.subido_por.username }}</span>
                         {% else %}
                             <span class="text-muted-gadp">—</span>
                         {% endif %}
                     </td>
                     <td class="text-end">
-                        <a href="{% url 'procesos:descargar_documento' doc.pk %}" class="btn btn-sm btn-outline-secondary" title="Descargar archivo PDF">
-                            <i class="bi bi-download"></i> Descargar
-                        </a>
+                        <div class="d-inline-flex gap-1">
+                            <a href="{% url 'procesos:descargar_documento' doc.pk %}" class="btn btn-sm btn-outline-secondary" title="Descargar archivo PDF">
+                                <i class="bi bi-download"></i> Descargar
+                            </a>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalRenombrarGlobal{{ doc.pk }}" title="Renombrar documento">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                        </div>
+
+                        <!-- Modal para renombrar documento desde vista global -->
+                        <div class="modal fade" id="modalRenombrarGlobal{{ doc.pk }}" tabindex="-1" aria-labelledby="modalRenombrarGlobalLabel{{ doc.pk }}" aria-hidden="true">
+                            <div class="modal-dialog modal-dialog-centered text-start">
+                                <form method="post" action="{% url 'procesos:renombrar_documento' doc.pk %}" class="modal-content">
+                                    {% csrf_token %}
+                                    <div class="modal-header">
+                                        <h6 class="modal-title mb-0 fw-semibold" id="modalRenombrarGlobalLabel{{ doc.pk }}">
+                                            <i class="bi bi-pencil me-1" style="color: var(--color-gold);"></i> Renombrar Documento
+                                        </h6>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                                    </div>
+                                    <div class="modal-body">
+                                        <div class="mb-3">
+                                            <label class="form-label small text-muted-gadp">Nombre descriptivo del documento</label>
+                                            <input type="text" name="nuevo_nombre" class="form-control" value="{{ doc.nombre_documento|default:doc.descripcion }}" required maxlength="200">
+                                            <div class="form-text">Este nombre se utilizará en el sistema y al momento de descargarlo. El archivo físico interno no se modifica.</div>
+                                        </div>
+                                        <p class="small text-muted-gadp mb-0">
+                                            Archivo original: <strong class="text-dark">{{ doc.nombre_original|default:doc.archivo.name }}</strong>
+                                        </p>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                        <button type="submit" class="btn btn-gold"><i class="bi bi-check-lg"></i> Guardar Nombre</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
                     </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="text-center text-muted-gadp py-4">No hay documentos cargados todavía.</td>
+                    <td colspan="7" class="text-center text-muted-gadp py-4">No hay documentos registrados todavía.</td>
                 </tr>
                 {% endfor %}
             </tbody>

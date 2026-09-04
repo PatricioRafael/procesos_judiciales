@@ -87,19 +87,21 @@ class AccionFuturaSerializer(serializers.ModelSerializer):
 
 
 class DocumentoProcesoSerializer(serializers.ModelSerializer):
+    nombre = serializers.CharField(source="nombre_documento", read_only=True)
+    tipo = serializers.CharField(source="mime_type", read_only=True)
+    usuario_id = serializers.IntegerField(source="subido_por_id", read_only=True)
+
     class Meta:
         model = DocumentoProceso
-        fields = ["id", "proceso", "archivo", "descripcion", "subido_por", "fecha_subida"]
-        read_only_fields = ["subido_por", "fecha_subida"]
-
-    def validate_archivo(self, archivo):
-        if not archivo.name.lower().endswith(".pdf"):
-            raise serializers.ValidationError("Solo se aceptan archivos .pdf.")
-        cabecera = archivo.read(5)
-        archivo.seek(0)
-        if cabecera != b"%PDF-":
-            raise serializers.ValidationError("El archivo no es un PDF válido.")
-        return archivo
+        fields = [
+            "id", "uuid", "proceso", "nombre", "nombre_documento", "nombre_original", "nombre_archivo_fisico", "ruta_archivo",
+            "extension", "mime_type", "tipo", "tamanio", "hash_sha256", "usuario_id", "subido_por", "fecha_subida",
+            "fecha_actualizacion", "estado",
+        ]
+        read_only_fields = [
+            "id", "uuid", "nombre_archivo_fisico", "ruta_archivo", "extension", "mime_type", "tamanio",
+            "hash_sha256", "usuario_id", "subido_por", "fecha_subida", "fecha_actualizacion",
+        ]
 
 
 class ProcesoListaSerializer(serializers.ModelSerializer):

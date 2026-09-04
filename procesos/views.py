@@ -1,10 +1,12 @@
-import os
+import uuid
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
 from django.views.generic import CreateView, DetailView, FormView, ListView, TemplateView, UpdateView, View
 from django.db.models import Count
 
@@ -13,6 +15,7 @@ from catalogos.utils import obtener_o_crear_juzgado, obtener_o_crear_parte, obte
 from common.mixins import aplicar_clases_bootstrap
 from procesos.forms import AccionFuturaForm, EventoForm, HistorialEstadoForm, ProcesoForm
 from procesos.models import DetalleContrato, DocumentoProceso, Evento, HistorialEstado, Proceso, ProcesoParte
+from procesos.services.pdf_service import PDFService, PDFValidationError, PDFDuplicateError
 from usuarios.models import es_admin_juridico, es_abogado
 
 
@@ -55,14 +58,10 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
         if len(archivos) > self.MAX_ARCHIVOS:
             return f"Puedes adjuntar como máximo {self.MAX_ARCHIVOS} documentos por proceso."
         for archivo in archivos:
-            if not archivo.name.lower().endswith(".pdf"):
-                return f"'{archivo.name}' no es un PDF. Solo se aceptan archivos .pdf."
-            if archivo.size > self.MAX_TAMANO_MB * 1024 * 1024:
-                return f"'{archivo.name}' pesa demasiado ({archivo.size / 1024 / 1024:.1f} MB). El máximo permitido es {self.MAX_TAMANO_MB} MB."
-            cabecera = archivo.read(5)
-            archivo.seek(0)
-            if cabecera != b"%PDF-":
-                return f"'{archivo.name}' no es un PDF válido: el contenido no coincide con su extensión."
+            try:
+                PDFService.validar_archivo_pdf(archivo)
+            except PDFValidationError as e:
+                return f"'{archivo.name}': {e.message}"
         return None
 
     def form_valid(self, form):
@@ -116,17 +115,18 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
             )
 
         archivos = self.request.FILES.getlist("documentos")
-        total = len(archivos)
-        for idx, archivo in enumerate(archivos, start=1):
-            indice = idx if total > 1 else None
-            nuevo_nombre = generar_nombre_documento(proceso, indice=indice)
-            archivo.name = nuevo_nombre
-            DocumentoProceso.objects.create(
-                proceso=proceso,
-                archivo=archivo,
-                subido_por=user,
-                descripcion=nuevo_nombre,
-            )
+        for archivo in archivos:
+            try:
+                PDFService.procesar_y_guardar_pdf(
+                    archivo=archivo,
+                    proceso=proceso,
+                    usuario=user,
+                    permitir_duplicado=False,
+                )
+            except (PDFValidationError, PDFDuplicateError) as e:
+                messages.warning(self.request, f"Aviso sobre '{archivo.name}': {e.message}")
+            except Exception:
+                messages.error(self.request, f"Error al procesar '{archivo.name}': no se pudo guardar el archivo.")
 
 
         messages.success(self.request, f"Proceso Nº {proceso.nro_correlativo} registrado correctamente.")
@@ -411,6 +411,16 @@ class ProcesoDashboardView(LoginRequiredMixin, TemplateView):
             c.porcentaje_barra = round(c.total_procesos / maximo * 100)
         ctx["categorias_con_total"] = categorias_con_total
 
+        ctx["ultimos_procesos"] = (
+            Proceso.objects.select_related("categoria", "estado_actual", "juzgado")
+            .order_by("-creado_en")[:5]
+        )
+        ctx["proximas_acciones"] = (
+            AccionFutura.objects.filter(completada=False)
+            .select_related("proceso")
+            .order_by("fecha_limite")[:5]
+        )
+
         return ctx
 
 
@@ -655,44 +665,33 @@ class ToggleAccionFuturaView(LoginRequiredMixin, View):
         return redirect("procesos:detalle", pk=proceso.pk)
 
 
-def generar_nombre_documento(proceso, indice=None):
-    from django.utils import timezone
-    import re
-
-    nurej_val = proceso.nurej if proceso.nurej else f"proceso_{proceso.nro_correlativo}"
-    nurej_limpio = re.sub(r'[^\w\-]', '_', str(nurej_val).strip())
-    fecha_actual = timezone.now().strftime("%Y-%m-%d")
-
-    if indice:
-        return f"{nurej_limpio}_{fecha_actual}_{indice}.pdf"
-    return f"{nurej_limpio}_{fecha_actual}.pdf"
-
-
 @login_required
 def descargar_documento(request, pk):
     doc = get_object_or_404(DocumentoProceso, pk=pk)
 
-    if not doc.archivo:
-        raise Http404("El documento no tiene un archivo asignado.")
-
-    try:
-        if not doc.archivo.storage.exists(doc.archivo.name):
-            messages.error(request, "El archivo solicitado no se encuentra físicamente en el servidor.")
-            return redirect(doc.proceso.get_absolute_url())
-        archivo_handle = doc.archivo.open("rb")
-    except Exception:
-        messages.error(request, "No fue posible abrir el archivo solicitado.")
-        return redirect(doc.proceso.get_absolute_url())
+    if doc.estado != "activo":
+        raise Http404("El documento solicitado no está disponible.")
 
     proceso = doc.proceso
-    docs_ids = list(proceso.documentos.order_by("fecha_subida", "id").values_list("id", flat=True))
-    indice = None
-    if len(docs_ids) > 1 and doc.pk in docs_ids:
-        indice = docs_ids.index(doc.pk) + 1
-    nombre_descarga = generar_nombre_documento(proceso, indice=indice)
+    user = request.user
+    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
+    if not puede:
+        return HttpResponseForbidden("No tienes permiso para descargar este documento.")
 
+    try:
+        ruta_absoluta = PDFService.obtener_ruta_segura(doc)
+        archivo_handle = open(ruta_absoluta, "rb")
+    except FileNotFoundError:
+        messages.error(request, "El archivo solicitado no se encuentra físicamente en el servidor.")
+        return redirect(proceso.get_absolute_url())
+    except Exception:
+        messages.error(request, "No fue posible acceder al archivo de forma segura.")
+        return redirect(proceso.get_absolute_url())
+
+    nombre_descarga = doc.nombre_descarga
     response = FileResponse(archivo_handle, content_type="application/pdf", as_attachment=True, filename=nombre_descarga)
     response["Content-Disposition"] = f'attachment; filename="{nombre_descarga}"'
+    response["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -713,7 +712,7 @@ def adjuntar_documento_proceso(request, pk):
             return redirect(proceso.get_absolute_url())
 
         MAX_TOTAL_DOCUMENTOS = 5
-        total_existentes = proceso.documentos.count()
+        total_existentes = proceso.documentos.filter(estado="activo").count()
 
         if total_existentes >= MAX_TOTAL_DOCUMENTOS:
             messages.error(request, f"Este proceso ya tiene el máximo permitido de {MAX_TOTAL_DOCUMENTOS} documentos adjuntos.")
@@ -728,36 +727,66 @@ def adjuntar_documento_proceso(request, pk):
             )
             return redirect(proceso.get_absolute_url())
 
-        max_tamano_mb = 5
+        nombre_descriptivo_unico = request.POST.get("nombre_documento", "").strip()
 
-        for archivo in archivos:
-            if not archivo.name.lower().endswith(".pdf"):
-                messages.error(request, f"'{archivo.name}' no es un PDF. Solo se aceptan archivos .pdf.")
-                return redirect(proceso.get_absolute_url())
-            if archivo.size > max_tamano_mb * 1024 * 1024:
-                messages.error(request, f"'{archivo.name}' pesa demasiado ({archivo.size / 1024 / 1024:.1f} MB). El máximo permitido es {max_tamano_mb} MB.")
-                return redirect(proceso.get_absolute_url())
-            cabecera = archivo.read(5)
-            archivo.seek(0)
-            if cabecera != b"%PDF-":
-                messages.error(request, f"'{archivo.name}' no es un PDF válido: el contenido no coincide con su extensión.")
-                return redirect(proceso.get_absolute_url())
+        subidos = 0
+        for i, archivo in enumerate(archivos):
+            nombre_desc = nombre_descriptivo_unico if (len(archivos) == 1 and nombre_descriptivo_unico) else None
+            try:
+                PDFService.procesar_y_guardar_pdf(
+                    archivo=archivo,
+                    proceso=proceso,
+                    usuario=user,
+                    nombre_descriptivo=nombre_desc,
+                    permitir_duplicado=False,
+                )
+                subidos += 1
+            except PDFDuplicateError as e:
+                messages.warning(request, f"Aviso de duplicado en '{archivo.name}': {e.message}")
+            except PDFValidationError as e:
+                messages.error(request, f"Error en '{archivo.name}': {e.message}")
+            except Exception as e:
+                messages.error(request, f"No fue posible guardar el archivo '{archivo.name}'.")
 
-        total_existentes = proceso.documentos.count()
-        total_nuevos = len(archivos)
-        for i, archivo in enumerate(archivos, start=1):
-            idx = total_existentes + i
-            indice = idx if (total_existentes > 0 or total_nuevos > 1) else None
-            nuevo_nombre = generar_nombre_documento(proceso, indice=indice)
-            archivo.name = nuevo_nombre
-            DocumentoProceso.objects.create(
-                proceso=proceso,
-                archivo=archivo,
-                subido_por=user,
-                descripcion=nuevo_nombre,
-            )
+        if subidos > 0:
+            messages.success(request, f"Se adjuntaron {subidos} documento(s) correctamente.")
 
-        messages.success(request, f"Se adjuntaron {len(archivos)} documento(s) correctamente.")
+    return redirect(proceso.get_absolute_url())
+
+
+@login_required
+def renombrar_documento(request, pk):
+    doc = get_object_or_404(DocumentoProceso, pk=pk)
+    proceso = doc.proceso
+    user = request.user
+
+    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
+    if not puede:
+        messages.error(request, "No tienes permiso para modificar este documento.")
+        return redirect(proceso.get_absolute_url())
+
+    if request.method == "POST":
+        nuevo_nombre = (request.POST.get("nuevo_nombre") or request.POST.get("nombre_documento") or request.POST.get("nombre") or "").strip()
+        if not nuevo_nombre:
+            messages.warning(request, "Debes proporcionar un nombre válido para el documento.")
+            return redirect(proceso.get_absolute_url())
+
+        nombre_sanitizado = PDFService.sanitizar_nombre(nuevo_nombre)
+        nombre_anterior = doc.nombre_documento
+        doc.nombre_documento = nombre_sanitizado
+        doc.descripcion = f"{nombre_sanitizado}.pdf" if not nombre_sanitizado.lower().endswith(".pdf") else nombre_sanitizado
+        doc.save(update_fields=["nombre_documento", "descripcion", "fecha_actualizacion"])
+
+        from usuarios.auditoria import registrar
+        registrar("Documento renombrado", modulo="Gestión Documental", detalle={
+            "proceso_id": proceso.id,
+            "documento_id": doc.id,
+            "nombre_anterior": nombre_anterior,
+            "nuevo_nombre": nombre_sanitizado,
+            "archivo_fisico": doc.nombre_archivo_fisico,
+        })
+
+        messages.success(request, f"El documento fue renombrado a '{nombre_sanitizado}' correctamente.")
 
     return redirect(proceso.get_absolute_url())
 
@@ -768,7 +797,7 @@ def reemplazar_documento(request, pk):
     proceso = doc.proceso
     user = request.user
 
-    puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
+    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
     if not puede:
         messages.error(request, "No tienes permiso para modificar documentos de este proceso.")
         return redirect(proceso.get_absolute_url())
@@ -779,44 +808,45 @@ def reemplazar_documento(request, pk):
             messages.warning(request, "No seleccionaste ningún archivo para reemplazar.")
             return redirect(proceso.get_absolute_url())
 
-        max_tamano_mb = 5
-        if not nuevo_archivo.name.lower().endswith(".pdf"):
-            messages.error(request, f"'{nuevo_archivo.name}' no es un PDF. Solo se aceptan archivos .pdf.")
-            return redirect(proceso.get_absolute_url())
-        if nuevo_archivo.size > max_tamano_mb * 1024 * 1024:
-            messages.error(request, f"'{nuevo_archivo.name}' pesa demasiado ({nuevo_archivo.size / 1024 / 1024:.1f} MB). El máximo permitido es {max_tamano_mb} MB.")
-            return redirect(proceso.get_absolute_url())
-        cabecera = nuevo_archivo.read(5)
-        nuevo_archivo.seek(0)
-        if cabecera != b"%PDF-":
-            messages.error(request, f"'{nuevo_archivo.name}' no es un PDF válido: el contenido no coincide con su extensión.")
-            return redirect(proceso.get_absolute_url())
+        try:
+            PDFService.validar_archivo_pdf(nuevo_archivo)
+            hash_sha256 = PDFService.calcular_hash_sha256(nuevo_archivo)
 
-        docs_ids = list(proceso.documentos.order_by("fecha_subida", "id").values_list("id", flat=True))
-        indice = None
-        if len(docs_ids) > 1 and doc.pk in docs_ids:
-            indice = docs_ids.index(doc.pk) + 1
-        nuevo_nombre = generar_nombre_documento(proceso, indice=indice)
+            # Eliminar archivo físico anterior si existe
+            if doc.archivo and doc.archivo.storage.exists(doc.archivo.name):
+                try:
+                    doc.archivo.delete(save=False)
+                except Exception:
+                    pass
 
-        # Eliminar archivo físico anterior si existe
-        if doc.archivo and doc.archivo.storage.exists(doc.archivo.name):
-            try:
-                doc.archivo.delete(save=False)
-            except Exception:
-                pass
+            doc_uuid = uuid.uuid4()
+            nombre_fisico = f"{doc_uuid}.pdf"
+            ahora = timezone.localtime(timezone.now()) if getattr(settings, "USE_TZ", False) else timezone.now()
+            ruta_relativa = f"pdf/{ahora.strftime('%Y/%m/%d')}/{nombre_fisico}"
 
-        nuevo_archivo.name = nuevo_nombre
-        doc.archivo = nuevo_archivo
-        doc.descripcion = nuevo_nombre
-        doc.subido_por = user
-        doc.save()
+            from django.core.files.storage import default_storage
+            nombre_guardado = default_storage.save(ruta_relativa, nuevo_archivo)
 
-        from usuarios.auditoria import registrar
-        registrar("Documento actualizado", modulo="Gestión Documental", detalle={
-            "proceso_id": proceso.id, "archivo": nuevo_nombre,
-        })
+            doc.uuid = doc_uuid
+            doc.nombre_original = PDFService.sanitizar_nombre(nuevo_archivo.name)
+            doc.nombre_archivo_fisico = nombre_fisico
+            doc.ruta_archivo = nombre_guardado
+            doc.archivo = nombre_guardado
+            doc.tamanio = nuevo_archivo.size
+            doc.hash_sha256 = hash_sha256
+            doc.subido_por = user
+            doc.save()
 
-        messages.success(request, f"El documento fue actualizado y reemplazado por '{nuevo_nombre}' correctamente.")
+            from usuarios.auditoria import registrar
+            registrar("Documento actualizado", modulo="Gestión Documental", detalle={
+                "proceso_id": proceso.id, "documento_id": doc.id, "archivo_fisico": nombre_fisico,
+            })
+
+            messages.success(request, f"El documento fue actualizado y sustituido correctamente.")
+        except PDFValidationError as e:
+            messages.error(request, f"Error de validación: {e.message}")
+        except Exception:
+            messages.error(request, "No fue posible reemplazar el archivo.")
 
     return redirect(proceso.get_absolute_url())
 
@@ -827,13 +857,13 @@ def eliminar_documento(request, pk):
     proceso = doc.proceso
     user = request.user
 
-    puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
+    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
     if not puede:
         messages.error(request, "No tienes permiso para eliminar documentos de este proceso.")
         return redirect(proceso.get_absolute_url())
 
     if request.method == "POST":
-        nombre = doc.descripcion or doc.archivo.name
+        nombre = doc.nombre_documento or doc.descripcion or doc.nombre_original
         if doc.archivo and doc.archivo.storage.exists(doc.archivo.name):
             try:
                 doc.archivo.delete(save=False)

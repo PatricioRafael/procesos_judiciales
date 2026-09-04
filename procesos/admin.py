@@ -54,7 +54,9 @@ class ProcesoAdmin(JuridicoAdminPermissionMixin, admin.ModelAdmin):
 
 @admin.register(DocumentoProceso)
 class DocumentoProcesoAdmin(JuridicoAdminPermissionMixin, admin.ModelAdmin):
-    list_display = ("proceso", "descripcion", "subido_por", "fecha_subida")
+    list_display = ("proceso", "nombre_documento", "nombre_original", "estado", "subido_por", "fecha_subida")
+    list_filter = ("estado",)
+    search_fields = ("nombre_documento", "nombre_original", "uuid")
 
 @admin.register(Evento)
 class EventoAdmin(admin.ModelAdmin):
