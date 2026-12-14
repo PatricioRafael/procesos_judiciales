@@ -1,5 +1,7 @@
 # Fase 6 · Pruebas y calidad del software
 
+> Nota histórica. Las pruebas anteriores de segundo factor corresponden a una versión retirada. Rige el [acceso con contraseña](ACCESO.md).
+
 14 de diciembre de 2026. **NO APTO PARA PRODUCCIÓN.** La suite local aporta evidencia sobre Django y la base de datos. Continúan pendientes la ejecución de CI en Linux, Docker, las pruebas de aceptación y la continuidad operativa.
 
 ## Resultados reproducibles

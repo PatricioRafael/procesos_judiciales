@@ -14,7 +14,7 @@ GRUPOS = {
     GESTIONAR: (
         "auth_group", "auth_group_permissions", "auth_user_groups", "auth_user_user_permissions",
         "django_session", "axes_accessfailurelog", "axes_accessattempt", "axes_accessattemptexpiration",
-        "axes_accesslog", "otp_totp_totpdevice", "catalogos_categoria", "catalogos_tipoproceso",
+        "axes_accesslog", "catalogos_categoria", "catalogos_tipoproceso",
         "catalogos_juzgado", "catalogos_estadoproceso", "catalogos_parte", "procesos_procesoparte",
         "procesos_detallecontrato", "procesos_accionfutura", "procesos_documentoproceso", "procesos_evento",
     ),
@@ -37,6 +37,12 @@ def verificar_identidad(cursor, rol):
         raise CommandError(f"Identidad o privilegios incompatibles con el rol {rol}.")
 
 
+def tabla_anterior(cursor):
+    # Conservar copias de instalaciones anteriores sin conceder acceso al usuario web.
+    cursor.execute("SELECT to_regclass('public.otp_totp_totpdevice') IS NOT NULL")
+    return cursor.fetchone()[0]
+
+
 def verificar_tablas(cursor, rol):
     # Los permisos efectivos también incluyen concesiones a PUBLIC y por columnas.
     cursor.execute("""
@@ -52,6 +58,8 @@ def verificar_tablas(cursor, rol):
     reales = set(cursor.fetchall())
     esperados = {(tabla, permiso) for tabla, permisos in MATRIZ.items()
                  for permiso in (LECTURA if rol == "judicial_respaldo" else permisos)}
+    if rol == "judicial_respaldo" and tabla_anterior(cursor):
+        esperados.add(("otp_totp_totpdevice", "SELECT"))
     if reales != esperados:
         diferencias = sorted({t for t, _ in reales ^ esperados})
         raise CommandError(f"Permisos incorrectos para {rol} en {', '.join(diferencias)}.")

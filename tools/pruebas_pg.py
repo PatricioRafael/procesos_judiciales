@@ -69,6 +69,26 @@ def exigir_denegacion(db, sql):
             raise
 
 
+def probar_actualizacion(db):
+    """Simula el esquema anterior solo dentro del clúster temporal."""
+    from django.core.management import call_command
+    from django.db import transaction
+
+    with transaction.atomic(), db.cursor() as cursor:
+        cursor.execute("CREATE TABLE otp_totp_totpdevice (id bigserial PRIMARY KEY)")
+        cursor.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON otp_totp_totpdevice TO judicial_app")
+        call_command("configurar_permisos")
+        cursor.execute("""
+            SELECT has_table_privilege('judicial_app','otp_totp_totpdevice','SELECT'),
+                   has_table_privilege('judicial_respaldo','otp_totp_totpdevice','SELECT'),
+                   has_sequence_privilege('judicial_respaldo','otp_totp_totpdevice_id_seq','SELECT')
+        """)
+        if cursor.fetchone() != (False, True, True):
+            raise RuntimeError("Permisos incorrectos para datos anteriores.")
+        transaction.set_rollback(True)
+    print("Compatibilidad con esquema anterior verificada.", flush=True)
+
+
 def main(binarios, age_dir=None):
     with TemporaryDirectory(prefix="judicial-pg-") as tmp:
         directorio = Path(tmp)
@@ -115,6 +135,7 @@ def main(binarios, age_dir=None):
             call_command("configurar_permisos")
             call_command("configurar_permisos")  # Verificar idempotencia.
             db = connections["default"]
+            probar_actualizacion(db)
             db.close()
             db.settings_dict.update(USER="judicial_app", PASSWORD=env["APP_PASSWORD"])
             call_command("verificar_rol")

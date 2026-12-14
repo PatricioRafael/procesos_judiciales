@@ -90,7 +90,7 @@ class ConfiguracionTest(SimpleTestCase):
         config = produccion()
         self.assertNotIn("SECURE_PROXY_SSL_HEADER", config)
         self.assertEqual(config["CSRF_TRUSTED_ORIGINS"], [])
-        self.assertTrue(config["REQUIRE_ADMIN_OTP"] and config["REQUIRE_ANTIVIRUS"])
+        self.assertTrue(config["REQUIRE_ANTIVIRUS"])
         otro = produccion(TRUST_TLS_PROXY="true", ALLOWED_HOSTS="a.org, b.org",
                           CSRF_TRUSTED_ORIGINS="https://a.org, https://b.org:8443",
                           HSTS_INCLUDE_SUBDOMAINS="true", HSTS_PRELOAD="true")

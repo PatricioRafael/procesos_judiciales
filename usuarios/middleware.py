@@ -45,9 +45,8 @@ class ControlInstitucionalMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        from time import time
         from django.contrib.auth import logout
-        from usuarios.acceso import requiere_otp, vencida
+        from usuarios.acceso import vencida
         from usuarios.models import EstadoAcceso
         from django.http import HttpResponseForbidden
         from django.shortcuts import redirect
@@ -59,20 +58,14 @@ class ControlInstitucionalMiddleware:
             if not (es_admin_juridico(user) or es_abogado(user)):
                 return HttpResponseForbidden("Perfil sin acceso.")
             estado = EstadoAcceso.objects.filter(usuario=user).first()
-            pendiente = requiere_otp(user) and not user.is_verified()
-            edad = int(time()) - request.session.get("inicio_acceso", 0)
-            if (not estado or str(estado.revision) != request.session.get("revision_acceso")
-                    or vencida(estado) or (pendiente and not 0 <= edad < 300)):
+            if (not estado or str(estado.revision) != request.session.get("revision_acceso_v2")
+                    or vencida(estado)):
                 logout(request)
                 if request.path_info.startswith("/api/"):
                     return HttpResponseForbidden("Sesión vencida.")
                 return redirect("login")
-            request.acceso_pendiente = pendiente or bool(estado.clave_temporal_hasta)
-            if pendiente and request.path_info != reverse("verificar_otp"):
-                if request.path_info.startswith("/api/"):
-                    return HttpResponseForbidden("Segundo factor requerido.")
-                return redirect("verificar_otp")
-            if (not pendiente and estado.clave_temporal_hasta
+            request.acceso_pendiente = bool(estado.clave_temporal_hasta)
+            if (request.acceso_pendiente
                     and request.path_info != reverse("cambiar_clave")):
                 if request.path_info.startswith("/api/"):
                     return HttpResponseForbidden("Cambio de contraseña requerido.")

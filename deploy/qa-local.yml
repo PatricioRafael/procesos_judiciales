@@ -1,0 +1,5 @@
+# Solo para la máquina de ensayo local. Requiere Compose 2.24.4 o posterior.
+services:
+  proxy:
+    ports: !override
+      - "127.0.0.1:443:8443"

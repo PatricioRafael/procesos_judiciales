@@ -1,5 +1,7 @@
 # Registro de verificación de la fase 1
 
+> Nota histórica. Las pruebas anteriores de segundo factor corresponden a una versión retirada. Rige el [acceso con contraseña](ACCESO.md).
+
 **Fecha de trabajo** 14 de diciembre de 2026. Revisión de partida `4a0b01d`. Ver [cambios y procedimiento de ensayo](FASE_1.md).
 
 ## Ejecución final

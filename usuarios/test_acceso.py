@@ -2,7 +2,7 @@ from datetime import timedelta
 from secrets import token_urlsafe
 
 from django.contrib.auth.models import User
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -101,16 +101,23 @@ class AccesoInstitucionalTest(TestCase):
         self.root.refresh_from_db()
         self.assertTrue(self.root.is_active)
 
-    @override_settings(REQUIRE_ADMIN_OTP=True)
-    def test_segundo_factor_expira(self):
+    def test_administrador_ingresa_con_clave(self):
+        self.root.set_password(self.clave)
+        self.root.save()
         c = Client()
-        c.force_login(self.root)
-        session = c.session
-        self.assertTrue(session.get_expire_at_browser_close())
-        session["inicio_acceso"] -= 301
-        session.save()
-        self.assertRedirects(c.get("/verificar/"), "/login/")
-        self.assertNotIn("_auth_user_id", c.session)
+        r = c.post("/login/", {"username": self.root.username, "password": self.clave, "recordarme": "1"})
+        self.assertRedirects(r, reverse("procesos:dashboard"))
+        self.assertTrue(c.session.get_expire_at_browser_close())
+        for url in ("/admin/", "/usuarios/", "/api/procesos/"):
+            self.assertEqual(c.get(url).status_code, 200)
+        self.assertEqual(c.get("/verificar/").status_code, 404)
+
+    def test_sesion_anterior_exige_nuevo_ingreso(self):
+        sesion = self.client.session
+        sesion["revision_acceso"] = sesion.pop("revision_acceso_v2")
+        sesion.save()
+        self.assertRedirects(self.client.get("/usuarios/"), "/login/")
+        self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_csrf_y_cierre(self):
         c = Client(enforce_csrf_checks=True)
@@ -119,22 +126,10 @@ class AccesoInstitucionalTest(TestCase):
         self.assertEqual(c.get("/logout/").status_code, 405)
         self.assertEqual(c.post("/logout/").status_code, 403)
 
-    @override_settings(REQUIRE_ADMIN_OTP=True)
-    def test_otp_antes_de_cambiar_temporal(self):
-        from django_otp.oath import totp
-        from django_otp.plugins.otp_totp.models import TOTPDevice
-
-        admin_otp = TOTPDevice.objects.create(user=self.root, name="Técnico")
-        admin_token = str(totp(admin_otp.bin_key)).zfill(6)
-        self.assertEqual(self.client.post("/verificar/", {"token": admin_token}).status_code, 302)
+    def test_juridico_debe_cambiar_clave_temporal(self):
         self.abogado.perfil.rol = Perfil.Rol.ADMIN
         self.abogado.perfil.save()
-        dispositivo = TOTPDevice.objects.create(user=self.abogado, name="Ensayo")
         c = self.temporal()
-        self.assertRedirects(c.get("/cambiar-clave/"), "/verificar/")
-        self.assertEqual(c.get("/api/procesos/").status_code, 403)
-        token = str(totp(dispositivo.bin_key)).zfill(6)
-        self.assertEqual(c.post("/verificar/", {"token": token}).status_code, 302)
         self.assertRedirects(c.get("/procesos/"), "/cambiar-clave/")
         self.assertEqual(c.get("/api/procesos/").status_code, 403)
 

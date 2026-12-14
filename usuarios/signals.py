@@ -7,8 +7,8 @@ from django.dispatch import receiver
 
 from usuarios.auditoria import registrar
 from usuarios.middleware import get_client_ip, get_current_request
-from usuarios.models import EstadoAcceso, Perfil, RegistroAuditoria
-from usuarios.acceso import requiere_otp, revocar
+from usuarios.models import EstadoAcceso, Perfil, RegistroAuditoria, es_admin_juridico
+from usuarios.acceso import revocar
 
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
@@ -19,14 +19,13 @@ def crear_perfil(sender, instance, created, **kwargs):
 
 @receiver(user_logged_in)
 def registrar_login(sender, request, user, **kwargs):
-    accion = "Primer factor aceptado" if requiere_otp(user) else "Inicio de sesión"
+    accion = "Inicio de sesión"
     if request is not None:
         estado, _ = EstadoAcceso.objects.get_or_create(usuario=user)
         if estado.clave_temporal_hasta:
             accion = "Credencial temporal aceptada"
-        request.session["revision_acceso"] = str(estado.revision)
-        request.session["inicio_acceso"] = int(time())
-        if requiere_otp(user):
+        request.session["revision_acceso_v2"] = str(estado.revision)
+        if user.is_staff or es_admin_juridico(user):
             request.session.set_expiry(0)
     if request is not None and settings.SESSION_IDLE_TIMEOUT:
         request.session["ultima_actividad"] = int(time())

@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
-from common.permisos_pg import GRUPOS, MATRIZ, verificar_identidad, verificar_tablas
+from common.permisos_pg import GRUPOS, MATRIZ, tabla_anterior, verificar_identidad, verificar_tablas
 
 
 class Command(BaseCommand):
@@ -28,6 +28,8 @@ class Command(BaseCommand):
                 cursor.execute(f"GRANT {', '.join(permisos)} ON {objetos} TO judicial_app")
                 cursor.execute(f"GRANT SELECT ON {objetos} TO judicial_respaldo")
 
+            if tabla_anterior(cursor):
+                cursor.execute("GRANT SELECT ON public.otp_totp_totpdevice TO judicial_respaldo")
             cursor.execute("""
                 SELECT seq.relname, t.relname
                 FROM pg_class seq
@@ -37,10 +39,10 @@ class Command(BaseCommand):
                   AND seq.relnamespace = 'public'::regnamespace
             """)
             for nombre, tabla in cursor.fetchall():
-                if tabla in MATRIZ:
+                if tabla in MATRIZ or tabla == "otp_totp_totpdevice":
                     objeto = "public." + connection.ops.quote_name(nombre)
                     cursor.execute(f"GRANT SELECT ON SEQUENCE {objeto} TO judicial_respaldo")
-                    if "INSERT" in MATRIZ[tabla]:
+                    if "INSERT" in MATRIZ.get(tabla, ()):
                         cursor.execute(f"GRANT USAGE ON SEQUENCE {objeto} TO judicial_app")
             for rol in ("judicial_app", "judicial_respaldo"):
                 verificar_tablas(cursor, rol)

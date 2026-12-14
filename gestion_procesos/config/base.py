@@ -14,8 +14,6 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'axes',
-    'django_otp',
-    'django_otp.plugins.otp_totp',
     'rest_framework',
     'django_filters',
     'common',
@@ -52,7 +50,6 @@ AXES_COOLOFF_TIME = timedelta(minutes=15)
 AXES_RESET_ON_SUCCESS = True
 AXES_VERBOSE = False
 AXES_SENSITIVE_PARAMETERS = ["username", "password", "csrfmiddlewaretoken", "token", "ip_address"]
-REQUIRE_ADMIN_OTP = True
 REQUIRE_ANTIVIRUS = True
 CLAMAV_HOST = ""
 SESSION_IDLE_TIMEOUT = 0
@@ -70,7 +67,6 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'gestion_procesos.seguridad.InactividadMiddleware',
-    'django_otp.middleware.OTPMiddleware',
     'usuarios.middleware.RequestActualMiddleware',
     'usuarios.middleware.ControlInstitucionalMiddleware',
 ]

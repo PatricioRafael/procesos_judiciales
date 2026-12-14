@@ -70,16 +70,12 @@ def _validar():
     exigir(cliente.get("/media/privado.pdf").status_code == 404, "medios privados")
     exigir(cliente.get("/api/procesos/").status_code == 403, "API anónima")
     _sesion(cliente, User, settings)
-    print("Producción temporal: rol, migraciones, estáticos, cabeceras y sesión con TOTP verificados.")
+    print("Producción temporal: rol, migraciones, estáticos, cabeceras y sesión con contraseña verificados.")
 
 
 def _sesion(cliente, modelo, settings):
-    from django_otp.oath import totp
-    from django_otp.plugins.otp_totp.models import TOTPDevice
-
     clave = secrets.token_urlsafe(32)
     user = modelo.objects.create_superuser("ensayo_despliegue", password=clave)
-    dispositivo = TOTPDevice.objects.create(user=user, name="Temporal")
 
     def enviar(ruta, **datos):
         return cliente.post(ruta, datos, HTTP_X_CSRFTOKEN=cliente.cookies[settings.CSRF_COOKIE_NAME].value)
@@ -90,9 +86,6 @@ def _sesion(cliente, modelo, settings):
         cookie = cliente.cookies[nombre]
         exigir(nombre.startswith("__Host-") and cookie["secure"] and cookie["httponly"]
                and cookie["path"] == "/" and not cookie["domain"] and cookie["samesite"] == "Lax", nombre)
-    exigir(cliente.get("/api/procesos/").status_code == 403, "sesión parcial")
-    codigo = str(totp(dispositivo.bin_key)).zfill(6)
-    exigir(enviar("/verificar/", token=codigo).status_code == 302, "TOTP")
     exigir(cliente.get("/api/procesos/").status_code == 200, "API verificada")
     exigir(cliente.get("/procesos/dashboard/").status_code == 200, "panel")
     exigir(enviar("/logout/").status_code == 302, "cierre")

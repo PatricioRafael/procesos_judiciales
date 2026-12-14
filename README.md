@@ -4,6 +4,10 @@ Sistema en Django para que la Gobernación Autónoma Departamental de Potosí ad
 procesos judiciales: expedientes, historial de actuaciones, acciones futuras, documentos
 adjuntos y un calendario de audiencias/vencimientos.
 
+> **Inicio de sesión vigente.** Todos los perfiles usan usuario y contraseña. Consulte la
+> [actualización de una VM existente](docs/ACCESO.md). Las referencias de auditorías anteriores
+> a la verificación por aplicación corresponden a la versión retirada.
+>
 > **Fase 8 · NO APTO PARA PRODUCCIÓN.** El [informe de cierre](docs/FASE_8.md) resume las pruebas con
 > PostgreSQL 16, la actualización de Django REST Framework y los controles operativos pendientes.
 >
@@ -124,6 +128,5 @@ local sin cifrado PostgreSQL. Ver [procedimiento de ensayo y límites](docs/FASE
 ## Despliegue institucional
 
 Siga el [procedimiento de ensayo](docs/FASE_1.md#despliegue-de-ensayo).
-La validación de la infraestructura completa sigue pendiente. Las altas de autenticadores
-administrativos requieren una terminal privada. Consulte los expedientes y documentos
+La validación de la infraestructura completa sigue pendiente. Consulte los expedientes y documentos
 únicamente por las vistas autorizadas.
