@@ -65,6 +65,9 @@ class ComposeTest(unittest.TestCase):
                     self.assertFalse(service.get("ports"))
                 if name not in ("db", "antivirus"):
                     self.assertTrue(service["read_only"])
+        self.assertEqual(services["backup"]["healthcheck"]["test"], ["CMD", "/bin/sh", "/salud.sh"])
+        self.assertEqual(services["web"]["healthcheck"]["test"], ["CMD", "python", "-m", "deploy.health"])
+        self.assertTrue(next(v for v in services["backup"]["volumes"] if v["target"] == "/media")["read_only"])
         ports = services["proxy"]["ports"]
         self.assertEqual([(str(p["published"]), p["target"]) for p in ports], [("443", 8443)])
         for name, dep, condition in [

@@ -2,7 +2,8 @@
 from decouple import Config, RepositoryEnv, RepositoryEmpty
 from django.core.exceptions import ImproperlyConfigured
 
-from .base import *  # noqa: F401,F403
+from .base import *  # noqa: F403
+from .base import BASE_DIR, base_postgres
 
 _env = BASE_DIR / ".env"
 _config = Config(RepositoryEnv(str(_env)) if _env.is_file() else RepositoryEmpty())

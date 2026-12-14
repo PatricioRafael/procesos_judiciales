@@ -8,7 +8,8 @@ from decouple import Config, RepositoryEmpty, UndefinedValueError
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.validators import validate_email
 
-from .base import *  # noqa: F401,F403
+from .base import *  # noqa: F403
+from .base import BASE_DIR, STORAGES, base_postgres
 
 
 _env = Config(RepositoryEmpty())

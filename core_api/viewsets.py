@@ -1,5 +1,7 @@
+import logging
+from django.core.exceptions import SuspiciousFileOperation
+from procesos.descargas import descargar_pdf
 from django.contrib.auth.models import User
-from django.http import FileResponse
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db import transaction
 from django.db.models import Prefetch
@@ -266,7 +268,8 @@ class DocumentoProcesoViewSet(SubrecursoViewSet):
                 {"success": False, "error": e.code, "message": e.message},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - preservar contrato JSON ante errores internos
+            logging.getLogger(__name__).error("Fallo al guardar un documento por API")
             return Response(
                 {"success": False, "error": "error_servidor", "message": "Ocurrió un error inesperado al almacenar el archivo."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -277,24 +280,17 @@ class DocumentoProcesoViewSet(SubrecursoViewSet):
         doc = self.get_object()
 
         try:
-            ruta_absoluta = PDFService.obtener_ruta_segura(doc)
-            archivo_handle = open(ruta_absoluta, "rb")
+            return descargar_pdf(doc, "Descarga API")
         except FileNotFoundError:
             return Response(
                 {"success": False, "error": "archivo_no_encontrado", "message": "El archivo físico no se encuentra en el servidor."},
                 status=status.HTTP_404_NOT_FOUND
             )
-        except Exception:
+        except (OSError, SuspiciousFileOperation):
             return Response(
                 {"success": False, "error": "acceso_invalido", "message": "No fue posible acceder al archivo solicitado."},
                 status=status.HTTP_400_BAD_REQUEST
             )
-
-        nombre_descarga = doc.nombre_descarga
-        response = FileResponse(archivo_handle, content_type="application/pdf", as_attachment=True, filename=nombre_descarga)
-        registrar("Descarga API", "Documentos", {"documento": doc.pk})
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
 
     @action(detail=True, methods=["post", "patch"], url_path="renombrar")
     @transaction.atomic

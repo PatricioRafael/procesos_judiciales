@@ -113,6 +113,10 @@ class PDFService:
             )
 
         analizar_antivirus(archivo)
+        PDFService._validar_estructura(archivo, pos_original)
+
+    @staticmethod
+    def _validar_estructura(archivo, pos_original):
         try:
             archivo.seek(0)
             pdf = PdfReader(archivo, strict=True)

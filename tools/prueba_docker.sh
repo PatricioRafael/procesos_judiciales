@@ -33,6 +33,7 @@ BACKUP_RECIPIENT=$(compose run --rm --no-deps -T --entrypoint age-keygen backup 
 test -n "$BACKUP_RECIPIENT"
 compose up -d --wait --wait-timeout 1200
 compose exec -T proxy nginx -t
+compose exec -T backup /bin/sh /salud.sh
 compose exec -T web python manage.py verificar_rol
 compose exec -T web python manage.py migrate --check
 request() {

@@ -118,60 +118,36 @@ class Command(BaseCommand):
                     p.nurej = nuevo_nurej
                     p.save(update_fields=["nurej"])
 
-        for d in DetalleContrato.objects.all():
-            cambios = {}
-            for campo in ["proyecto", "nro_contrato", "motivo_demanda"]:
-                actual = getattr(d, campo)
-                nuevo = normalizar_mayusculas(actual)
-                if actual != nuevo:
-                    cambios[campo] = nuevo
+        for detalle in DetalleContrato.objects.iterator():
+            cambios = self._normalizar_campos(detalle, ("proyecto", "nro_contrato", "motivo_demanda"), dry)
             if cambios:
-                self.stdout.write(f"Detalle contrato del proceso {d.proceso_id}: {list(cambios.keys())}")
-                if not dry:
-                    for campo, valor in cambios.items():
-                        setattr(d, campo, valor)
-                    d.save(update_fields=list(cambios.keys()))
+                self.stdout.write(f"Detalle contrato del proceso {detalle.proceso_id}: {cambios}")
+
+    @staticmethod
+    def _normalizar_campos(objeto, campos, dry):
+        cambios = []
+        for campo in campos:
+            valor = getattr(objeto, campo)
+            nuevo = normalizar_mayusculas(valor)
+            if nuevo != valor:
+                cambios.append(campo)
+                setattr(objeto, campo, nuevo)
+        if cambios and not dry:
+            objeto.save(update_fields=cambios)
+        return cambios
 
     def _textos_largos(self, dry):
         from procesos.models import AccionFutura, DocumentoProceso, Evento, HistorialEstado
 
+        grupos = (
+            (HistorialEstado.objects.exclude(observacion=""), ("observacion",)),
+            (AccionFutura.objects.all(), ("descripcion",)),
+            (Evento.objects.all(), ("titulo", "descripcion")),
+            (DocumentoProceso.objects.exclude(descripcion=""), ("descripcion",)),
+        )
         total = 0
-        for h in HistorialEstado.objects.exclude(observacion=""):
-            nuevo = normalizar_mayusculas(h.observacion)
-            if h.observacion != nuevo:
-                total += 1
-                if not dry:
-                    h.observacion = nuevo
-                    h.save(update_fields=["observacion"])
-
-        for a in AccionFutura.objects.all():
-            nuevo = normalizar_mayusculas(a.descripcion)
-            if a.descripcion != nuevo:
-                total += 1
-                if not dry:
-                    a.descripcion = nuevo
-                    a.save(update_fields=["descripcion"])
-
-        for e in Evento.objects.all():
-            cambios = {}
-            for campo in ["titulo", "descripcion"]:
-                actual = getattr(e, campo)
-                nuevo = normalizar_mayusculas(actual)
-                if actual != nuevo:
-                    cambios[campo] = nuevo
-            if cambios:
-                total += 1
-                if not dry:
-                    for campo, valor in cambios.items():
-                        setattr(e, campo, valor)
-                    e.save(update_fields=list(cambios.keys()))
-
-        for d in DocumentoProceso.objects.exclude(descripcion=""):
-            nuevo = normalizar_mayusculas(d.descripcion)
-            if d.descripcion != nuevo:
-                total += 1
-                if not dry:
-                    d.descripcion = nuevo
-                    d.save(update_fields=["descripcion"])
-
+        for registros, campos in grupos:
+            for registro in registros.iterator():
+                if self._normalizar_campos(registro, campos, dry):
+                    total += 1
         self.stdout.write(f"Textos largos (observaciones, tareas, eventos, documentos): {total} registros")

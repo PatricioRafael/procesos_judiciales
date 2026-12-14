@@ -211,7 +211,7 @@ class DocumentoProceso(models.Model):
         if not bytes_val and self.archivo:
             try:
                 bytes_val = self.archivo.size
-            except Exception:
+            except (OSError, ValueError, NotImplementedError):
                 bytes_val = 0
         if not bytes_val:
             return "0 B"

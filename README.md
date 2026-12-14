@@ -4,6 +4,11 @@ Sistema en Django para que la Gobernación Autónoma Departamental de Potosí ad
 procesos judiciales: expedientes, historial de actuaciones, acciones futuras, documentos
 adjuntos y un calendario de audiencias/vencimientos.
 
+> **Fase 7 de continuidad**. Consulte el [procedimiento de respaldo, alertas y recuperación](docs/FASE_7.md).
+> La réplica y el aviso por correo requieren configuración externa. No se activan al iniciar Compose.
+>
+> **Fase 6 de calidad**. Consulte las [pruebas aisladas, cobertura y controles de integración continua](docs/FASE_6.md).
+>
 > **Fase 5 de acceso institucional**. Consulte la [matriz de roles y recuperación](docs/FASE_5.md).
 > Requiere migración y actualización de permisos. Las sesiones anteriores deben volver a autenticarse.
 >

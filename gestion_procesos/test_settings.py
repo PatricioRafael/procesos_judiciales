@@ -1,8 +1,9 @@
 """Pruebas aisladas. Nunca lee .env ni modifica el entorno del proceso."""
 import secrets
 import tempfile
+from pathlib import Path
 
-from .config.base import *  # noqa: F401,F403
+from .config.base import *  # noqa: F403
 
 DEBUG = False
 SECRET_KEY = secrets.token_urlsafe(64)

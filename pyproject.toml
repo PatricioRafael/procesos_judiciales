@@ -1,0 +1,17 @@
+[tool.coverage.run]
+branch = true
+source = ["catalogos", "common", "core_api", "gestion_procesos", "procesos", "usuarios"]
+omit = ["*/migrations/*", "*/test_*.py", "*/tests.py"]
+relative_files = true
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
+fail_under = 75
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["migrations", "venv", ".venv", "staticfiles"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "C901", "BLE001"]

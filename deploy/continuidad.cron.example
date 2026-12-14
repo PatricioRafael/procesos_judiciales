@@ -1,0 +1,14 @@
+# Plantilla para /etc/cron.d/judicial en Linux. Sustituir las rutas, dominio y destinatario.
+# Usuario judicial con UID 10001. El directorio /var/lib/judicial debe ser privado y escribible.
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+MAILTO=""
+HOST_JUDICIAL=judicial.example.invalid
+ALERTA=guardia@example.invalid
+COPIAS=/srv/judicial/backups
+EXTERNO=/mnt/judicial-externo
+ADJUNTOS=/srv/judicial/media
+MONITOR=/opt/judicial/tools/monitor.py
+
+*/5 * * * * judicial /usr/bin/timeout 240 /usr/bin/python3 "$MONITOR" vigilar --host "$HOST_JUDICIAL" --local "$COPIAS" --externo "$EXTERNO" --media "$ADJUNTOS" --avisar "$ALERTA" 2>&1 | /usr/bin/logger -t judicial-vigilancia
+7 * * * * judicial /usr/bin/flock -n /var/lib/judicial/replica.lock /usr/bin/python3 "$MONITOR" replicar --host "$HOST_JUDICIAL" --local "$COPIAS" --externo "$EXTERNO" --media "$ADJUNTOS" --avisar "$ALERTA" 2>&1 | /usr/bin/logger -t judicial-replica

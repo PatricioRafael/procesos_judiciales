@@ -216,3 +216,51 @@ class SeguridadInstitucional(TestCase):
         self.client.force_login(self.b, backend="django.contrib.auth.backends.ModelBackend")
         self.assertEqual(self.client.get(reverse("procesos:descargar_documento", args=[self.doc.pk])).status_code, 403)
         self.assertEqual(self.client.get(f"/api/documentos/{self.doc.pk}/download/").status_code, 404)
+
+    def test_descargas_web_api_con_auditoria(self):
+        self.client.force_login(self.b)
+        contenido = PDFService.obtener_ruta_segura(self.doc).read_bytes()
+        for url, accion in [
+            (reverse("procesos:descargar_documento", args=[self.doc.pk]), "Descarga"),
+            (f"/api/documentos/{self.doc.pk}/download/", "Descarga API"),
+        ]:
+            respuesta = self.client.get(url)
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(respuesta["X-Content-Type-Options"], "nosniff")
+            self.assertIn("attachment", respuesta["Content-Disposition"])
+            self.assertEqual(b"".join(respuesta.streaming_content), contenido)
+            self.assertTrue(RegistroAuditoria.objects.filter(accion=accion, usuario=self.b).exists())
+
+    def test_descargas_con_archivo_inaccesible(self):
+        self.client.force_login(self.b)
+        for error, codigo in [(FileNotFoundError, 404), (PermissionError, 400)]:
+            with patch.object(PDFService, "obtener_ruta_segura", side_effect=error("ruta_interna")):
+                web = self.client.get(reverse("procesos:descargar_documento", args=[self.doc.pk]))
+                self.assertEqual(web.status_code, 302)
+                api = self.client.get(f"/api/documentos/{self.doc.pk}/download/")
+                self.assertNotContains(api, "ruta_interna", status_code=codigo)
+        self.assertFalse(RegistroAuditoria.objects.filter(accion__startswith="Descarga").exists())
+
+    def test_cierre_si_falla_auditoria(self):
+        from procesos.descargas import descargar_pdf
+
+        archivo = BytesIO(b"prueba")
+        with patch("procesos.descargas.open", return_value=archivo), patch(
+            "procesos.descargas.registrar", side_effect=RuntimeError
+        ), self.assertRaises(RuntimeError):
+            descargar_pdf(self.doc, "Descarga")
+        self.assertTrue(archivo.closed)
+
+    def test_lote_mixto_conserva_solo_validos(self):
+        url = reverse("procesos:adjuntar_documento", args=[self.propio.pk])
+        valido = pdf_prueba("Documento")
+        archivos = [SimpleUploadedFile("a.pdf", valido), SimpleUploadedFile("b.pdf", b"texto"),
+                    SimpleUploadedFile("c.pdf", valido)]
+        self.assertEqual(self.client.post(url, {"documentos": archivos}).status_code, 302)
+        self.assertEqual(self.propio.documentos.count(), 1)
+
+    def test_lote_excesivo_no_guarda_archivos(self):
+        url = reverse("procesos:adjuntar_documento", args=[self.propio.pk])
+        archivos = [SimpleUploadedFile(f"{i}.pdf", pdf_prueba(str(i))) for i in range(6)]
+        self.assertEqual(self.client.post(url, {"documentos": archivos}).status_code, 302)
+        self.assertFalse(self.propio.documentos.exists())

@@ -1,3 +1,6 @@
+import logging
+
+from procesos.descargas import descargar_pdf
 from django.db import transaction
 from django.db.models import Q, Prefetch
 from procesos.acceso import procesos_visibles, eventos_visibles, partes_visibles
@@ -6,8 +9,8 @@ from usuarios.auditoria import registrar
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
-from django.core.exceptions import PermissionDenied
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden
+from django.core.exceptions import PermissionDenied, SuspiciousFileOperation
+from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import CreateView, DetailView, FormView, ListView, TemplateView, UpdateView, View
 from django.db.models import Count
@@ -538,7 +541,6 @@ class DocumentosGlobalView(LoginRequiredMixin, TemplateView):
 @login_required
 def exportar_excel(request):
     import openpyxl
-    from django.http import HttpResponse
 
     procesos = _filtrar_procesos(request)
 
@@ -578,7 +580,6 @@ def exportar_excel(request):
 
 @login_required
 def exportar_pdf(request):
-    from django.http import HttpResponse
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import landscape, letter
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -631,7 +632,6 @@ def exportar_pdf(request):
 
 @login_required
 def exportar_proceso_pdf(request, pk):
-    from django.http import HttpResponse
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -731,9 +731,6 @@ class ToggleAccionFuturaView(LoginRequiredMixin, View):
 def descargar_documento(request, pk):
     doc = get_object_or_404(DocumentoProceso, pk=pk, estado="activo")
 
-    if doc.estado != "activo":
-        raise Http404("El documento solicitado no está disponible.")
-
     proceso = doc.proceso
     user = request.user
     puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
@@ -741,20 +738,38 @@ def descargar_documento(request, pk):
         return HttpResponseForbidden("No tienes permiso para descargar este documento.")
 
     try:
-        ruta_absoluta = PDFService.obtener_ruta_segura(doc)
-        archivo_handle = open(ruta_absoluta, "rb")
+        return descargar_pdf(doc, "Descarga")
     except FileNotFoundError:
         messages.error(request, "El archivo solicitado no se encuentra físicamente en el servidor.")
         return redirect(proceso.get_absolute_url())
-    except Exception:
+    except (OSError, SuspiciousFileOperation):
         messages.error(request, "No fue posible acceder al archivo de forma segura.")
         return redirect(proceso.get_absolute_url())
 
-    nombre_descarga = doc.nombre_descarga
-    response = FileResponse(archivo_handle, content_type="application/pdf", as_attachment=True, filename=nombre_descarga)
-    registrar("Descarga", "Documentos", {"documento": doc.pk})
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
+
+def _guardar_lote(request, proceso, archivos, nombre_descriptivo_unico):
+    user = request.user
+    subidos = 0
+    for archivo in archivos:
+        nombre_desc = nombre_descriptivo_unico if (len(archivos) == 1 and nombre_descriptivo_unico) else None
+        try:
+            PDFService.procesar_y_guardar_pdf(
+                archivo=archivo,
+                proceso=proceso,
+                usuario=user,
+                nombre_descriptivo=nombre_desc,
+                permitir_duplicado=False,
+            )
+            subidos += 1
+        except PDFDuplicateError as e:
+            messages.warning(request, f"Aviso de duplicado en '{archivo.name}': {e.message}")
+        except PDFValidationError as e:
+            messages.error(request, f"Error en '{archivo.name}': {e.message}")
+        except Exception:  # noqa: BLE001 - conservar el resto del lote
+            logging.getLogger(__name__).error("Fallo al guardar un documento del lote")
+            messages.error(request, f"No fue posible guardar el archivo '{archivo.name}'.")
+
+    return subidos
 
 
 @login_required
@@ -791,25 +806,7 @@ def adjuntar_documento_proceso(request, pk):
 
         nombre_descriptivo_unico = request.POST.get("nombre_documento", "").strip()
 
-        subidos = 0
-        for i, archivo in enumerate(archivos):
-            nombre_desc = nombre_descriptivo_unico if (len(archivos) == 1 and nombre_descriptivo_unico) else None
-            try:
-                PDFService.procesar_y_guardar_pdf(
-                    archivo=archivo,
-                    proceso=proceso,
-                    usuario=user,
-                    nombre_descriptivo=nombre_desc,
-                    permitir_duplicado=False,
-                )
-                subidos += 1
-            except PDFDuplicateError as e:
-                messages.warning(request, f"Aviso de duplicado en '{archivo.name}': {e.message}")
-            except PDFValidationError as e:
-                messages.error(request, f"Error en '{archivo.name}': {e.message}")
-            except Exception as e:
-                messages.error(request, f"No fue posible guardar el archivo '{archivo.name}'.")
-
+        subidos = _guardar_lote(request, proceso, archivos, nombre_descriptivo_unico)
         if subidos > 0:
             messages.success(request, f"Se adjuntaron {subidos} documento(s) correctamente.")
 
@@ -873,10 +870,11 @@ def reemplazar_documento(request, pk):
 
         try:
             PDFService.retirar(doc, user, nuevo_archivo)
-            messages.success(request, f"El documento fue actualizado y sustituido correctamente.")
+            messages.success(request, "El documento fue actualizado y sustituido correctamente.")
         except PDFValidationError as e:
             messages.error(request, f"Error de validación: {e.message}")
-        except Exception:
+        except Exception:  # noqa: BLE001 - respuesta pública sin detalles internos
+            logging.getLogger(__name__).error("Fallo al reemplazar un documento")
             messages.error(request, "No fue posible reemplazar el archivo.")
 
     return redirect(proceso.get_absolute_url())

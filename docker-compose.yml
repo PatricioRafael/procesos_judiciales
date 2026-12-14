@@ -136,9 +136,9 @@ services:
         target: /app/logs
         bind: {create_host_path: false}
     healthcheck:
-      test: ["CMD", "python", "deploy/health.py"]
+      test: ["CMD", "python", "-m", "deploy.health"]
       interval: 30s
-      timeout: 10s
+      timeout: 20s
       retries: 3
       start_period: 90s
     networks: [datos, frontal, analisis]
@@ -199,7 +199,7 @@ services:
         target: /backups
         bind: {create_host_path: false}
     healthcheck:
-      test: ["CMD-SHELL", "find /backups -name '*.ok' -mmin -1500 | grep -q ."]
+      test: ["CMD", "/bin/sh", "/salud.sh"]
       interval: 1m
       start_period: 15m
       retries: 3

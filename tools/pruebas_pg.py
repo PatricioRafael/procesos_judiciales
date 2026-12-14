@@ -11,7 +11,65 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def main(binarios):
+def ensayar_age(directorio, binarios, age_dir, dump, media):
+    import hashlib
+    import tarfile
+    from tools.continuidad import preparar
+
+    sufijo = ".exe" if os.name == "nt" else ""
+    age = age_dir / ("age" + sufijo)
+    keygen = age_dir / ("age-keygen" + sufijo)
+    clave = directorio / "temporal.key"
+    subprocess.run([keygen, "-o", clave], check=True, stderr=subprocess.DEVNULL)
+    publica = subprocess.check_output([keygen, "-y", clave], text=True).strip()
+    copia = directorio / "ensayo"
+    copia.mkdir()
+    tar = directorio / "media.tar"
+    with tarfile.open(tar, "w") as paquete:
+        paquete.add(media, arcname=".")
+    sumas = []
+    for origen, nombre in [(dump, "db.dump.age"), (tar, "media.tar.age")]:
+        archivo = copia / nombre
+        subprocess.run([age, "-r", publica, "-o", archivo, origen], check=True)
+        with archivo.open("rb") as f:
+            sumas.append(hashlib.file_digest(f, "sha256").hexdigest() + "  " + nombre)
+    (copia / "SHA256SUMS").write_text("\n".join(sumas) + "\n", encoding="ascii", newline="\n")
+    (copia / "copia.ok").touch()
+    recuperado = directorio / "recuperado"
+    preparar(copia, clave, recuperado, age, binarios / ("pg_restore" + sufijo))
+    return recuperado
+
+
+def comprobar_recuperacion(db, recuperado):
+    from django.core.management import call_command
+    from django.test import override_settings
+    db.settings_dict.update(NAME="restaurada")
+    try:
+        with override_settings(MEDIA_ROOT=recuperado / "media"):
+            from procesos.models import DocumentoProceso, VersionDocumento
+            if DocumentoProceso.objects.count() != 1 or VersionDocumento.objects.count() != 1:
+                raise RuntimeError("Faltan documentos en el ensayo de recuperación.")
+            call_command("verificar_adjuntos")
+    finally:
+        db.close()
+        db.settings_dict.update(NAME="postgres")
+    print("Recuperación age de base, PDF y versión histórica verificada.", flush=True)
+
+
+def exigir_denegacion(db, sql):
+    from django.db import DatabaseError, transaction
+
+    try:
+        with transaction.atomic():
+            with db.cursor() as cursor:
+                cursor.execute(sql)
+            raise RuntimeError("Se admitió una operación prohibida.")
+    except DatabaseError as exc:
+        if getattr(exc.__cause__, "pgcode", None) not in ("42501", "25006"):
+            raise
+
+
+def main(binarios, age_dir=None):
     with TemporaryDirectory(prefix="judicial-pg-") as tmp:
         directorio = Path(tmp)
         datos = directorio / "datos"
@@ -60,7 +118,6 @@ def main(binarios):
             db.close()
             db.settings_dict.update(USER="judicial_app", PASSWORD=env["APP_PASSWORD"])
             call_command("verificar_rol")
-            from django.db import DatabaseError, transaction
             from django.contrib.auth.models import User
             from django.test import Client
             from catalogos.models import Categoria, Juzgado, EstadoProceso
@@ -72,7 +129,7 @@ def main(binarios):
             cliente.force_login(usuario, backend="django.contrib.auth.backends.ModelBackend")
             if cliente.get("/procesos/dashboard/").status_code != 200:
                 raise RuntimeError("El rol de ejecución no puede abrir el panel.")
-            Proceso.objects.create(
+            proceso = Proceso.objects.create(
                 categoria=Categoria.objects.create(nombre="Civil"), nro_correlativo="1",
                 estado_actual=EstadoProceso.objects.create(nombre="Inicial"),
                 juzgado=Juzgado.objects.create(nombre="Primero"), abogado_responsable=usuario,
@@ -80,16 +137,6 @@ def main(binarios):
             if not RegistroAuditoria.objects.filter(accion="Creado Proceso").exists():
                 raise RuntimeError("No se registró el alta.")
             cliente.logout()
-
-            def exigir_denegacion(sql):
-                try:
-                    with transaction.atomic():
-                        with db.cursor() as cursor:
-                            cursor.execute(sql)
-                        raise RuntimeError("Se admitió una operación prohibida.")
-                except DatabaseError as exc:
-                    if getattr(exc.__cause__, "pgcode", None) not in ("42501", "25006"):
-                        raise
 
             # Ninguna sentencia afecta filas, incluso si el permiso es incorrecto.
             for sql in (
@@ -99,21 +146,33 @@ def main(binarios):
                 "DELETE FROM procesos_proceso WHERE false",
                 "DELETE FROM django_migrations WHERE false",
             ):
-                exigir_denegacion(sql)
+                exigir_denegacion(db, sql)
             db.close()
             db.settings_dict.update(USER="judicial_respaldo", PASSWORD=env["BACKUP_PASSWORD"])
             with db.cursor() as cursor:
                 from common.permisos_pg import verificar_identidad
                 verificar_identidad(cursor, "judicial_respaldo")
-            exigir_denegacion("DELETE FROM catalogos_categoria WHERE false")
+            exigir_denegacion(db, "DELETE FROM catalogos_categoria WHERE false")
             db.close()
             db.settings_dict.update(USER="judicial_app", PASSWORD=env["APP_PASSWORD"])
             print("Panel, alta, auditoría y seis denegaciones de escritura verificados.", flush=True)
             Categoria.objects.create(nombre="Prueba")
+            if age_dir:
+                from django.core.files.uploadedfile import SimpleUploadedFile
+                from procesos.tests import pdf_prueba
+                from procesos.services.pdf_service import PDFService
+                original = SimpleUploadedFile("original.pdf", pdf_prueba("Antes"))
+                nuevo = SimpleUploadedFile("nuevo.pdf", pdf_prueba("Despues"))
+                doc = PDFService.procesar_y_guardar_pdf(original, proceso, usuario)
+                PDFService.retirar(doc, usuario, nuevo)
+                call_command("verificar_adjuntos")
             db.close()
             copia = directorio / "prueba.dump"
             ejecutar("pg_dump", "-Fc", "--no-owner", "--no-privileges", "-f", copia,
                      usuario="judicial_respaldo", clave="BACKUP_PASSWORD")
+            if age_dir:
+                recuperado = ensayar_age(directorio, binarios, age_dir, copia, test_settings.MEDIA_ROOT)
+                copia = recuperado / "db.dump"
             ejecutar("createdb", "restaurada")
             ejecutar("pg_restore", "--exit-on-error", "--no-owner", "--no-privileges",
                      "-d", "restaurada", copia)
@@ -123,10 +182,17 @@ def main(binarios):
                 raise RuntimeError("Restauración incompleta")
             print("Roles y restauración de registro sintético verificados.", flush=True)
             db.settings_dict.update(USER="qa", PASSWORD=env["PGPASSWORD"])
+            if age_dir:
+                comprobar_recuperacion(db, recuperado)
             call_command("test", "procesos", "usuarios", "catalogos", "core_api", "common", interactive=False)
         finally:
             ejecutar("pg_ctl", "-D", datos, "-m", "fast", "-w", "stop")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(strict=True))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binarios", type=Path)
+    parser.add_argument("--age-dir", type=Path)
+    args = parser.parse_args()
+    main(args.binarios.resolve(strict=True), args.age_dir.resolve(strict=True) if args.age_dir else None)
