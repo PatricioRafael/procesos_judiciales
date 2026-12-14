@@ -56,7 +56,7 @@ pg_restore --host="${HOST_ENSAYO:?}" --port="${PUERTO_ENSAYO:?}" --username=judi
 ```
 
 5. Montar la copia recuperada de media para la aplicación de ensayo, revisar propietario y permisos y usar la misma versión que generó el respaldo. Comprobar migraciones, aplicar configurar_permisos con el migrador, verificar_rol con judicial_app y ejecutar python manage.py verificar_adjuntos. Conciliar conteos de expedientes, historial, auditoría, documentos y versiones con una fuente independiente. La base y media se capturan consecutivamente. Podrían quedar archivos adicionales durante escrituras concurrentes. No eliminarlos automáticamente.
-6. Ante inconsistencias detener el corte y probar otra copia en un destino nuevo. Validar sesiones, TOTP y cuentas de emergencia. Invalidar sesiones restauradas y rotar credenciales según el incidente antes de reabrir. Verificar lectura, escritura controlada, restricciones de roles y descargas. Requerir aceptación técnica y jurídica y registrar tiempo total y pérdida observada.
+6. Ante inconsistencias detener el corte y probar otra copia en un destino nuevo. Validar sesiones, contraseñas y cuentas de emergencia. Invalidar sesiones restauradas y rotar credenciales según el incidente antes de reabrir. Verificar lectura, escritura controlada, restricciones de roles y descargas. Requerir aceptación técnica y jurídica y registrar tiempo total y pérdida observada.
 7. Redirigir tráfico solo con autorización, conservar el origen aislado y comprobar la primera copia posterior al corte. Si falla, detener escrituras y reconciliar los cambios antes de volver a una versión previa. Evitar dos orígenes simultáneos de escritura. Proteger el material de ensayo hasta su disposición autorizada.
 
 ## Evidencia local

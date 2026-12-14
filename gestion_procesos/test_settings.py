@@ -8,7 +8,6 @@ from .config.base import *  # noqa: F403
 DEBUG = False
 SECRET_KEY = secrets.token_urlsafe(64)
 ALLOWED_HOSTS = ["testserver", "localhost"]
-REQUIRE_ADMIN_OTP = False
 REQUIRE_ANTIVIRUS = False
 _temporal = tempfile.TemporaryDirectory(prefix="judicial-tests-")
 MEDIA_ROOT = Path(_temporal.name) / "media"

@@ -1,5 +1,7 @@
 # Fase 8 · Dictamen de salida a producción
 
+> Nota histórica. Las pruebas anteriores de segundo factor corresponden a una versión retirada. Rige el [acceso con contraseña](ACCESO.md).
+
 **NO APTO PARA PRODUCCIÓN** · 14 de diciembre de 2026
 
 Base de la revisión en Git `975cd88e6733054fdce3704247ea16b49ad6e113` y cambios locales de esta fase. Se evaluó el repositorio y se usaron cuentas, secretos, archivos y clústeres temporales. No hubo conexión a una base institucional, modificación de cuentas existentes, activación de cron, envío de correo ni despliegue.

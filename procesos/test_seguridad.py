@@ -7,8 +7,6 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from django_otp.plugins.otp_totp.models import TOTPDevice
-from django_otp.oath import totp
 from openpyxl import load_workbook
 
 from catalogos.models import Categoria, EstadoProceso, Juzgado, Parte
@@ -188,16 +186,6 @@ class SeguridadInstitucional(TestCase):
         resp = self.client.post("/login/", {"username": "titular", "password": "Solo-pruebas-419"})
         self.assertIn(resp.status_code, [403, 429])
         self.assertNotIn("_auth_user_id", self.client.session)
-
-    @override_settings(REQUIRE_ADMIN_OTP=True)
-    def test_segundo_factor(self):
-        self.client.force_login(self.admin, backend="django.contrib.auth.backends.ModelBackend")
-        self.assertEqual(self.client.get("/api/procesos/").status_code, 403)
-        self.assertRedirects(self.client.get("/admin/"), "/verificar/")
-        dispositivo = TOTPDevice.objects.create(user=self.admin, name="Prueba")
-        token = str(totp(dispositivo.bin_key)).zfill(6)
-        self.assertEqual(self.client.post("/verificar/", {"token": token}).status_code, 302)
-        self.assertEqual(self.client.get("/api/procesos/").status_code, 200)
 
     @override_settings(REQUIRE_ANTIVIRUS=True, CLAMAV_HOST="scanner.test")
     def test_respuestas_antivirus(self):

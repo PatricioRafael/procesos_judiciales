@@ -238,29 +238,6 @@ class LoginPersonalizadoView(LoginView):
 
 
 @login_required
-@sensitive_post_parameters("token")
-def verificar_otp(request):
-    from django_otp import login, verify_token
-    from django_otp.plugins.otp_totp.models import TOTPDevice
-    from usuarios.auditoria import registrar
-
-    dispositivo = TOTPDevice.objects.filter(user=request.user, confirmed=True).first()
-    if request.method == "POST":
-        token = request.POST.get("token", "").strip()
-        if dispositivo and len(token) == dispositivo.digits and token.isascii() and token.isdigit():
-            verificado = verify_token(request.user, dispositivo.persistent_id, token)
-            if verificado:
-                request.session.cycle_key()
-                login(request, verificado)
-                registrar("Segundo factor verificado", "Acceso")
-                return redirect("procesos:dashboard")
-        registrar("Segundo factor rechazado", "Acceso", estado=RegistroAuditoria.Estado.FALLO)
-    return render(request, "registration/otp.html", {
-        "dispositivo": bool(dispositivo), "error": request.method == "POST",
-    })
-
-
-@login_required
 @sensitive_post_parameters()
 @transaction.atomic
 def cambiar_clave(request):
@@ -270,7 +247,7 @@ def cambiar_clave(request):
 
     user = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
     estado = EstadoAcceso.objects.select_for_update().get(usuario=user)
-    if vencida(estado) or str(estado.revision) != request.session.get("revision_acceso"):
+    if vencida(estado) or str(estado.revision) != request.session.get("revision_acceso_v2"):
         logout(request)
         return redirect("login")
     form = CambioClaveForm(user, request.POST if request.method == "POST" else None)

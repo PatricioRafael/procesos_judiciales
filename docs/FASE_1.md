@@ -1,5 +1,7 @@
 # Fase 1 de seguridad institucional
 
+> Nota histórica. Las pruebas anteriores de segundo factor corresponden a una versión retirada. Rige el [acceso con contraseña](ACCESO.md).
+
 14 de diciembre de 2026 · Revisión inicial 4a0b01d · Hallazgos CRIT-01 a CRIT-05 y ALT-01 a ALT-12.
 
 **Producción bloqueada.** Se aplicaron controles en el repositorio. Siguen abiertas la revocación histórica, la instalación real y la validación completa de los contenedores. No se han migrado bases reales, modificado las credenciales locales ni reescrito Git. Ver [resultados de pruebas](RESULTADOS_FASE_1.md).
@@ -33,16 +35,15 @@
 - El retiro conserva los originales. Definir retención, acceso excepcional y eliminación autorizada. No se creó una interfaz de restauración de versiones. El almacenamiento y PostgreSQL no tienen una transacción distribuida. Tras una caída, conciliar archivos frente a documentos activos y versiones antes de cualquier limpieza.
 - Se rechazan PDF cifrados, vacíos o ilegibles. Máximo de cinco activos y 10 MiB por archivo. Si el escáner falla se rechaza la carga en producción. El análisis no garantiza la ausencia de contenido peligroso.
 - Los umbrales de contraseña y bloqueo son decisiones iniciales. Evaluar el límite de IP para usuarios con salida compartida. Las contraseñas anteriores no se han restablecido.
-- Alta presencial mediante `python manage.py alta_totp USUARIO` en una terminal privada sin grabación con el titular. Registrar la semilla en el autenticador, verificar el código y cerrar la terminal. No enviar semillas por correo o chat. Establecer recuperación supervisada antes de habilitar el servicio.
 
 ## Despliegue de ensayo
 
 1. **Contención.** Tratar los valores que estuvieron en Git como comprometidos. Identificar los servicios que los aceptaron, rotar o revocar en cada uno, invalidar sesiones y verificar el rechazo de los anteriores. Revisar clones, artefactos y accesos. Coordinar cualquier saneamiento del historial por separado.
-2. **Copia y migración.** Preparar una copia aislada y ensayar la restauración. Revisar agrupaciones repetidas por categoría y número. Conciliar con autorización y registro de equivalencias. Las migraciones 0005 y 0006 se suman a las de Axes y OTP.
+2. **Copia y migración.** Preparar una copia aislada y ensayar la restauración. Revisar agrupaciones repetidas por categoría y número. Conciliar con autorización y registro de equivalencias. Las migraciones 0005 y 0006 se suman a las de Axes.
 3. **Roles.** El inicializador SQL solo actúa en un volumen PostgreSQL vacío. En instalaciones previas el DBA debe preparar roles, titularidad del esquema, tablas y secuencias previas y sus permisos. Los privilegios predeterminados solo afectan objetos futuros del migrador. No borrar volúmenes para inicializar roles. Revisar pertenencias y privilegios efectivos.
 4. **Secretos.** Configurar un archivo privado fuera del repositorio, con permisos restringidos. Usar valores aleatorios independientes para SECRET_KEY, POSTGRES_ADMIN_PASSWORD, MIGRATION_PASSWORD, DB_PASSWORD y BACKUP_PASSWORD. Generar 48 bytes aleatorios por valor, codificar en base64 URL y guardar en un gestor institucional. Los administradores del motor pueden leer variables de entorno. No publicar la salida expandida de Compose.
 5. **Infraestructura.** Configurar DB_NAME, dominios concretos en ALLOWED_HOSTS y TLS_CERT_DIR con fullchain.pem y privkey.pem. Usar rutas externas absolutas. Dar al UID 10001 acceso restringido de escritura a media, logs, estáticos y BACKUP_DIR. Este último debe estar en un volumen independiente. BACKUP_RECIPIENT es la clave pública age. Custodiar la identidad privada fuera del servidor.
-6. **Ensayo.** Validar con `docker compose --env-file RUTA_PRIVADA config --quiet`. En infraestructura desechable sin datos reales, construir con `docker compose --env-file RUTA_PRIVADA up -d --build`. Comprobar salud, migraciones, certificados, SMTP, permisos, alta TOTP, escaneo, límites y rechazo de conexiones directas. Solo 443 debe publicarse. La confianza en cabeceras exige que la web sea inaccesible directamente desde redes no confiables.
+6. **Ensayo.** Validar con `docker compose --env-file RUTA_PRIVADA config --quiet`. En infraestructura desechable sin datos reales, construir con `docker compose --env-file RUTA_PRIVADA up -d --build`. Comprobar salud, migraciones, certificados, SMTP, permisos, ingreso con contraseña, escaneo, límites y rechazo de conexiones directas. Solo 443 debe publicarse. La confianza en cabeceras exige que la web sea inaccesible directamente desde redes no confiables.
 7. **Operación.** Configurar alertas externas para contenedores no saludables, espacio, firmas, copias, caducidad TLS y fallos de login. El servicio de copia se inicia al arrancar y espera 24 horas tras cada ejecución. No incluye purga automática. Definir RPO, RTO, retención y supervisión.
 
 ## Recuperación y reversión
