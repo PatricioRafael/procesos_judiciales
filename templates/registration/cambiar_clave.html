@@ -1,12 +1,30 @@
-<!doctype html>
-<html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cambiar contraseña</title></head>
-<body><main style="max-width:36rem;margin:3rem auto;padding:1rem;font:1rem/1.5 system-ui">
-<h1>Cambiar contraseña</h1>
-{% if temporal %}<p>Su contraseña es temporal. Cámbiela para acceder al sistema.</p>{% endif %}
-<p>Al guardar se cerrarán todas sus sesiones. Inicie sesión con la nueva contraseña.</p>
-<form method="post">{% csrf_token %}{{ form.as_p }}<button>Guardar contraseña</button></form>
-{% if not temporal %}<a href="{% url 'procesos:dashboard' %}">Volver al panel</a>{% endif %}
-<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Cerrar sesión</button></form>
-</main></body></html>
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cambiar contraseña · Potosí Judicial</title>
+    <link rel="icon" href="{% static 'img/escudo.png' %}">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&amp;family=Outfit:wght@500;600;700&amp;display=swap">
+    <style>
+        body { margin:0; background:#fcf9f8; color:#231e1d; font:1rem/1.5 Inter, sans-serif; }
+        .marca { display:flex; align-items:center; gap:12px; padding:16px 5%; background:white; border-bottom:1px solid #e8ded9; }
+        .marca strong { display:block; color:#8b0000; font:700 1.12rem Outfit,sans-serif; }
+        .marca small { color:#655b56; }
+        .marca form { margin-left:auto; }
+        .marca button { background:white; border:0; font:600 .92rem Outfit,sans-serif; color:#8b0000; cursor:pointer; }
+        main { padding:clamp(20px,5vh,64px) 16px; }
+    </style>
+</head>
+<body>
+<header class="marca">
+    <img src="{% static 'img/escudo.png' %}" width="44" alt="">
+    <div><strong>Gobernación de Potosí</strong><small>Gestión Judicial</small></div>
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Cerrar sesión</button></form>
+</header>
+<main>
+    {% include "registration/formulario_clave.html" %}
+</main>
+</body>
+</html>

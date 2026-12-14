@@ -15,110 +15,67 @@ class ComposeTest(unittest.TestCase):
     def config(self, **changes):
         env = {k: v for k, v in os.environ.items()
                if k.upper() in {"PATH", "SYSTEMROOT", "HOME", "USERPROFILE", "TEMP", "TMP"}}
+        env.update(changes)
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("MEDIA_DIR", "LOG_DIR", "BACKUP_DIR", "SECRETS_DIR", "TLS_CERT_DIR"):
-                env[name] = str(Path(tmp) / name)
-            env.update(ALLOWED_HOSTS="judicial.example.org", DB_NAME="pruebas", BACKUP_RECIPIENT="prueba")
-            env.update(changes)
             empty = Path(tmp) / "empty.env"
             empty.touch()
             return subprocess.run([*CLI, "--env-file", str(empty), "-f", "docker-compose.yml",
-                                   "-p", "judicial-test", "config", "--format", "json"],
-                                  cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
-
-    def test_obligatorios(self):
-        for name in ("SECRETS_DIR", "MEDIA_DIR", "LOG_DIR", "BACKUP_DIR", "TLS_CERT_DIR",
-                     "ALLOWED_HOSTS", "DB_NAME", "BACKUP_RECIPIENT"):
-            with self.subTest(name=name):
-                result = self.config(**{name: ""})
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(name, result.stderr)
+                                   "config", "--format", "json"], cwd=ROOT, env=env,
+                                  capture_output=True, text=True, timeout=30)
 
     def test_aislamiento(self):
         result = self.config()
         self.assertEqual(result.returncode, 0, result.stderr)
-        model = json.loads(result.stdout)
-        services = model["services"]
-        self.assertTrue(model["networks"]["datos"]["internal"])
-        expected = {
-            "web": {"django_key", "app_password", "smtp_password"},
-            "db": {"admin_password", "app_password", "migration_password", "backup_password"},
-            "migrate": {"django_key", "migration_password"},
-            "backup": {"backup_password"}, "antivirus": set(), "proxy": set(),
-        }
-        self.assertEqual(set(services), set(expected))
-        for name, service in services.items():
-            with self.subTest(service=name):
-                self.assertEqual({x["source"] for x in service.get("secrets", [])}, expected[name])
-                self.assertFalse(any(k.endswith("PASSWORD") or k == "SECRET_KEY"
-                                     for k in service.get("environment", {})))
-                self.assertNotIn(service.get("user"), (None, "", "0", "root", "0:0"))
-                self.assertIn("ALL", service["cap_drop"])
-                self.assertIn("no-new-privileges:true", service["security_opt"])
-                self.assertTrue(service["logging"]["options"]["max-size"])
-                self.assertTrue(service["mem_limit"])
-                if "image" in service:
-                    self.assertRegex(service["image"], r"@sha256:[0-9a-f]{64}$")
-                if name != "migrate":
-                    self.assertTrue(service["healthcheck"]["test"])
-                if name != "proxy":
-                    self.assertFalse(service.get("ports"))
-                if name not in ("db", "antivirus"):
-                    self.assertTrue(service["read_only"])
-        self.assertEqual(services["backup"]["healthcheck"]["test"], ["CMD", "/bin/sh", "/salud.sh"])
-        self.assertEqual(services["web"]["healthcheck"]["test"], ["CMD", "python", "-m", "deploy.health"])
-        self.assertTrue(next(v for v in services["backup"]["volumes"] if v["target"] == "/media")["read_only"])
-        ports = services["proxy"]["ports"]
-        self.assertEqual([(str(p["published"]), p["target"]) for p in ports], [("443", 8443)])
-        for name, dep, condition in [
-            ("migrate", "db", "service_healthy"), ("web", "antivirus", "service_healthy"),
-            ("web", "migrate", "service_completed_successfully"),
-            ("backup", "migrate", "service_completed_successfully"), ("proxy", "web", "service_healthy"),
-        ]:
-            self.assertEqual(services[name]["depends_on"][dep]["condition"], condition)
-
-    def test_identidades_y_segmentacion(self):
-        result = self.config()
-        self.assertEqual(result.returncode, 0, result.stderr)
         servicios = json.loads(result.stdout)["services"]
-        for nombre, redes in {
-            "db": {"datos"}, "migrate": {"datos"}, "backup": {"datos"},
-            "web": {"frontal", "datos", "analisis"}, "proxy": {"frontal"},
-            "antivirus": {"analisis"},
-        }.items():
-            servicio = servicios[nombre]
-            self.assertEqual(set(servicio["networks"]), redes)
+        for servicio in servicios.values():
             self.assertFalse(servicio.get("privileged"))
-            self.assertFalse(servicio.get("cap_add"))
-            for volumen in servicio.get("volumes", []):
-                self.assertNotIn("docker.sock", volumen["source"])
-                if volumen["type"] == "bind":
-                    self.assertFalse(volumen.get("bind", {}).get("create_host_path", False))
-        for nombre, rol, secreto in [
-            ("web", "judicial_app", "app_password"),
-            ("migrate", "judicial_migrador", "migration_password"),
-        ]:
-            entorno = servicios[nombre]["environment"]
-            self.assertEqual(entorno["DJANGO_SETTINGS_MODULE"], "gestion_procesos.config.production")
-            self.assertEqual(entorno["DEBUG"].lower(), "false")
-            self.assertEqual(entorno["DB_USER"], rol)
-            self.assertEqual(entorno["DB_PASSWORD_FILE"], "/run/secrets/" + secreto)
-            self.assertEqual(entorno["SECRET_KEY_FILE"], "/run/secrets/django_key")
-        self.assertEqual(servicios["backup"]["environment"]["PGUSER"], "judicial_respaldo")
-        self.assertEqual(servicios["web"]["environment"]["TRUST_TLS_PROXY"].lower(), "true")
-        self.assertEqual(servicios["migrate"]["restart"], "no")
-        self.assertEqual(servicios["migrate"]["command"], ["migrar_y_autorizar"])
+            self.assertIn("ALL", servicio["cap_drop"])
+            self.assertIn("no-new-privileges:true", servicio["security_opt"])
+            self.assertTrue(servicio["healthcheck"]["test"])
+            self.assertNotIn(servicio["user"], ("root", "0", "0:0"))
+            self.assertFalse({"SECRET_KEY", "POSTGRES_PASSWORD", "DB_PASSWORD"} & servicio["environment"].keys())
+        self.assertTrue(servicios["web"]["read_only"])
+        self.assertEqual(servicios["db"]["build"]["target"], "db")
 
     def test_persistencia(self):
         result = self.config()
         self.assertEqual(result.returncode, 0, result.stderr)
         servicios = json.loads(result.stdout)["services"]
-        montajes = {k: {v["target"]: v for v in s.get("volumes", [])} for k, s in servicios.items()}
+        montajes = {k: {v["target"]: v for v in s["volumes"]} for k, s in servicios.items()}
         self.assertEqual(montajes["db"]["/var/lib/postgresql/data"]["source"], "postgres_data")
-        self.assertEqual(montajes["antivirus"]["/var/lib/clamav"]["source"], "firmas")
-        self.assertEqual(montajes["web"]["/app/media"]["source"], montajes["backup"]["/media"]["source"])
-        self.assertFalse(montajes["backup"]["/backups"].get("read_only", False))
-        self.assertTrue(montajes["proxy"]["/etc/nginx/tls"]["read_only"])
+        self.assertEqual(montajes["web"]["/app/media"]["source"], "media")
+        for nombre in ("web", "db"):
+            clave = montajes[nombre]["/run/judicial"]
+            self.assertEqual(clave["source"], "claves")
+            self.assertEqual(clave.get("read_only", False), nombre == "web")
+
+    def test_http_local(self):
+        result = self.config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        modelo = json.loads(result.stdout)
+        self.assertTrue(modelo["networks"]["datos"]["internal"])
+        servicios = modelo["services"]
+        self.assertEqual(set(servicios), {"db", "web"})
+        self.assertFalse(servicios["db"].get("ports"))
+        self.assertEqual(set(servicios["db"]["networks"]), {"datos"})
+        web = servicios["web"]
+        self.assertEqual(web["environment"]["DJANGO_SETTINGS_MODULE"], "gestion_procesos.settings")
+        self.assertEqual(web["environment"]["DB_USER"], "judicial_app")
+        self.assertEqual(web["environment"]["DB_PASSWORD_FILE"], "/run/judicial/app_password")
+        self.assertEqual(web["depends_on"]["db"]["condition"], "service_healthy")
+        self.assertEqual([(p["host_ip"], p["target"]) for p in web["ports"]], [("127.0.0.1", 8000)])
+        self.assertTrue(1 <= int(web["ports"][0]["published"]) <= 65535)
+        self.assertEqual(set(modelo["volumes"]), {"postgres_data", "media", "claves"})
+        self.assertEqual(servicios["db"]["environment"]["POSTGRES_DB"], web["environment"]["DB_NAME"])
+
+    def test_ajustes_http(self):
+        resultado = self.config(HTTP_PORT="8081",
+                                HTTP_TIME_ZONE="UTC", HTTP_IDLE_SECONDS="900")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        web = json.loads(resultado.stdout)["services"]["web"]
+        self.assertEqual(str(web["ports"][0]["published"]), "8081")
+        self.assertEqual(web["environment"]["HTTP_TIME_ZONE"], "UTC")
+        self.assertEqual(web["environment"]["HTTP_IDLE_SECONDS"], "900")
 
     def test_lock(self):
         lock = (ROOT / "deploy/requirements.lock").read_text().splitlines()

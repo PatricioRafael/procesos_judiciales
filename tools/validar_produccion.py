@@ -25,6 +25,10 @@ def ejecutar(directorio, puerto, clave):
     subprocess.run([sys.executable, "-B", "-c",
                     "from tools.validar_produccion import _validar; _validar()"],
                    cwd=Path(__file__).resolve().parents[1], env=entorno, check=True, timeout=180)
+    entorno.update(DJANGO_SETTINGS_MODULE="gestion_procesos.settings")
+    subprocess.run([sys.executable, "-B", "-c",
+                    "from tools.validar_produccion import _http_local; _http_local()"],
+                   cwd=Path(__file__).resolve().parents[1], env=entorno, check=True, timeout=180)
 
 
 def exigir(valor, control):
@@ -73,9 +77,35 @@ def _validar():
     print("Producción temporal: rol, migraciones, estáticos, cabeceras y sesión con contraseña verificados.")
 
 
-def _sesion(cliente, modelo, settings):
+def _http_local():
+    import django
+    from django.conf import settings
+    from django.core.management import call_command
+
+    raiz = Path(os.environ["SECRET_KEY_FILE"]).parent
+    settings.STATIC_ROOT = raiz / "static_http"
+    settings.MEDIA_ROOT = raiz / "media_http"
+    django.setup()
+    from django.contrib.auth.models import User
+    from django.test import Client
+
+    call_command("verificar_rol")
+    call_command("collectstatic", interactive=False, verbosity=0)
+    cliente = Client(enforce_csrf_checks=True, HTTP_HOST="127.0.0.1:8000",
+                     HTTP_ORIGIN="http://127.0.0.1:8000")
+    login = cliente.get("/login/")
+    exigir(login.status_code == 200 and not login.has_header("Strict-Transport-Security"), "HTTP local")
+    exigir(not settings.DEBUG and not settings.TRUST_TLS_PROXY, "configuración local")
+    exigir(not settings.REQUIRE_ANTIVIRUS and not settings.CLAMAV_HOST, "sin ClamAV")
+    exigir(cliente.get("/static/admin/css/base.css").status_code == 200, "CSS local")
+    exigir(cliente.get("/media/privado.pdf").status_code == 404, "medios privados")
+    _sesion(cliente, User, settings, seguro=False)
+    print("HTTP local: inicio, CSRF, cookies, estáticos, panel, API y cierre verificados.", flush=True)
+
+
+def _sesion(cliente, modelo, settings, seguro=True):
     clave = secrets.token_urlsafe(32)
-    user = modelo.objects.create_superuser("ensayo_despliegue", password=clave)
+    user = modelo.objects.create_superuser("ensayo_despliegue" if seguro else "ensayo_http", password=clave)
 
     def enviar(ruta, **datos):
         return cliente.post(ruta, datos, HTTP_X_CSRFTOKEN=cliente.cookies[settings.CSRF_COOKIE_NAME].value)
@@ -84,7 +114,7 @@ def _sesion(cliente, modelo, settings):
     exigir(enviar("/login/", username=user.username, password=clave).status_code == 302, "ingreso")
     for nombre in (settings.SESSION_COOKIE_NAME, settings.CSRF_COOKIE_NAME):
         cookie = cliente.cookies[nombre]
-        exigir(nombre.startswith("__Host-") and cookie["secure"] and cookie["httponly"]
+        exigir(nombre.startswith("__Host-") == seguro and bool(cookie["secure"]) == seguro and cookie["httponly"]
                and cookie["path"] == "/" and not cookie["domain"] and cookie["samesite"] == "Lax", nombre)
     exigir(cliente.get("/api/procesos/").status_code == 200, "API verificada")
     exigir(cliente.get("/procesos/dashboard/").status_code == 200, "panel")

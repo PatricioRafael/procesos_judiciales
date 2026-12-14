@@ -112,6 +112,33 @@ class ProcesoSmokeTest(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/pdf")
 
+    def test_membrete_en_ambas_orientaciones_y_paginas(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+
+        self.client.force_login(self.admin)
+        HistorialEstado.objects.bulk_create([
+            HistorialEstado(proceso=self.proceso, estado_nuevo=self.estado_inicial,
+                            observacion="Texto <b>literal</b> & revisión")
+            for _ in range(35)
+        ])
+        for nombre, args, dimensiones, encabezado in [
+            ("exportar_pdf", [], (792, 612), "NUREJ"),
+            ("exportar_proceso_pdf", [self.proceso.pk], (612, 792), "Observación"),
+        ]:
+            with self.subTest(nombre=nombre):
+                respuesta = self.client.get(reverse("procesos:" + nombre, args=args))
+                self.assertEqual(respuesta.status_code, 200)
+                paginas = PdfReader(BytesIO(respuesta.content)).pages
+                if args:
+                    self.assertGreater(len(paginas), 1)
+                    self.assertIn("<b>literal</b>", paginas[0].extract_text())
+                for pagina in paginas:
+                    self.assertEqual((pagina.mediabox.width, pagina.mediabox.height), dimensiones)
+                    self.assertIn(encabezado, pagina.extract_text())
+                    self.assertIn(b" Do", pagina.get_contents().get_data())
+                    self.assertEqual(len(pagina.images), 1)
+
     def test_descargar_documento_anonimo_redirige_login(self):
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,

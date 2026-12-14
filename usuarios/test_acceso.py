@@ -28,6 +28,29 @@ class AccesoInstitucionalTest(TestCase):
         }).status_code, 302)
         return c
 
+    def test_presentacion_claves(self):
+        url = reverse("usuarios:resetear_password", args=[self.abogado.pk])
+        admin = self.client.get(url)
+        self.assertContains(admin, 'for="id_password"')
+        self.assertContains(admin, "Volver a usuarios")
+        self.assertContains(admin, self.abogado.username)
+        cambio = reverse("cambiar_clave")
+        self.assertContains(admin, f'href="{cambio}" class="accion-cuenta"')
+        self.assertContains(admin, 'class="bi bi-key"')
+        self.assertContains(admin, 'type="submit" class="accion-cuenta"')
+        self.assertContains(self.client.get(cambio), "Volver al panel")
+        cliente = self.temporal()
+        pagina = cliente.get(cambio)
+        self.assertContains(pagina, "Su contraseña es temporal")
+        self.assertNotContains(pagina, "Volver al panel")
+        self.assertContains(pagina, 'type="password"', count=3)
+        self.assertContains(pagina, 'name="csrfmiddlewaretoken"', count=2)
+        error = cliente.post(cambio, {
+            "old_password": self.clave, "new_password1": self.clave, "new_password2": self.clave,
+        })
+        self.assertContains(error, "Elija una contraseña distinta")
+        self.assertNotContains(error, self.clave)
+
     def test_recuperacion_asistida(self):
         c = self.temporal()
         self.assertRedirects(c.get("/procesos/"), "/cambiar-clave/")

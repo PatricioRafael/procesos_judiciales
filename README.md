@@ -1,91 +1,34 @@
-# Sistema de Gestión de Procesos Judiciales — GADP Potosí
+# Sistema de Gestión de Procesos Judiciales
 
-Sistema en Django para que la Gobernación Autónoma Departamental de Potosí administre sus
-procesos judiciales: expedientes, historial de actuaciones, acciones futuras, documentos
-adjuntos y un calendario de audiencias/vencimientos.
+Proyecto personal para uso local por HTTP. Docker Compose ejecuta dos servicios, Django con Gunicorn y PostgreSQL 16. La dirección es **http://127.0.0.1:8000/login/** en el equipo que ejecuta Docker. El puerto de PostgreSQL permanece privado.
 
-> **Inicio de sesión vigente.** Todos los perfiles usan usuario y contraseña. Consulte la
-> [actualización de una VM existente](docs/ACCESO.md). Las referencias de auditorías anteriores
-> a la verificación por aplicación corresponden a la versión retirada.
->
-> **Fase 8 · NO APTO PARA PRODUCCIÓN.** El [informe de cierre](docs/FASE_8.md) resume las pruebas con
-> PostgreSQL 16, la actualización de Django REST Framework y los controles operativos pendientes.
->
-> **Fase 7 de continuidad**. Consulte el [procedimiento de respaldo, alertas y recuperación](docs/FASE_7.md).
-> La réplica y el aviso por correo requieren configuración externa. No se activan al iniciar Compose.
->
-> **Fase 6 de calidad**. Consulte las [pruebas aisladas, cobertura y controles de integración continua](docs/FASE_6.md).
->
-> **Fase 5 de acceso institucional**. Consulte la [matriz de roles y recuperación](docs/FASE_5.md).
-> Requiere migración y actualización de permisos. Las sesiones anteriores deben volver a autenticarse.
->
-> **Fase 4 de Docker**. Antes de arrancar Compose consulte la [guía de despliegue y validación](docs/FASE_4.md).
-> Cambian los secretos y las rutas de datos. La prueba integral en Docker sigue pendiente.
->
-> **Fase 3 de PostgreSQL**. Lea la [matriz de privilegios, migraciones y mediciones](docs/FASE_3.md).
-> La instalación institucional requiere aplicar los permisos con el migrador y comprobar
-> el rol web. Los usuarios se desactivan y los históricos se conservan.
->
-> **Fase 2 de seguridad**. Revise la [configuración por ambiente y las pruebas](docs/FASE_2.md).
-> Producción exige variables inyectadas. El archivo local solo se usa en desarrollo.
->
-> **Fase 1 de seguridad**. Consulte [los cambios y requisitos](docs/FASE_1.md)
-> y [las pruebas](docs/RESULTADOS_FASE_1.md) antes de actualizar. No ejecute Compose
-> sobre volúmenes existentes sin preparar roles, migraciones y respaldos.
+## Instalación nueva
 
-## Requisitos
-
-- Python 3.12+ (probado con 3.14)
-- PostgreSQL 14+
-- pip / venv
-
-## Instalación local
+Con Docker Engine y Compose v2 en Linux x86-64, desde la raíz del proyecto, ejecuta:
 
 ```bash
-git clone <url-del-repositorio>
-cd SistemasProcesosJudiaciales
-
-python -m venv venv
-venv\Scripts\activate          # en Windows
-# source venv/bin/activate     # en Linux/Mac
-
-pip install -r requirements.txt
+docker compose up -d --build --wait
+docker compose exec web python manage.py createsuperuser
+docker compose exec web python manage.py seed_catalogos
 ```
 
-Copia `.env.example` a `.env` y completa los valores (ver la sección de abajo). Como mínimo,
-para desarrollo local necesitas una clave aleatoria exclusiva, `DEBUG=True` y credenciales
-de un rol PostgreSQL de desarrollo con acceso a una base vacía propia. Conserva cualquier
-`.env` existente. Los comandos de copia solo corresponden a una instalación nueva.
+La cuenta y los catálogos se crean una sola vez. Para volver a iniciar usa `docker compose up -d`. Para detener usa `docker compose stop`. Consulta el estado con `docker compose ps` y los registros con `docker compose logs --tail 80 web db`.
+
+No necesitas crear un archivo de configuración. Las credenciales internas se generan al inicializar PostgreSQL. El arranque de web aplica las migraciones con el rol migrador y después usa el rol de aplicación. Los volúmenes postgres_data, media y claves conservan la base, los adjuntos y las credenciales. Conserva los tres juntos. **No ejecutes docker compose down -v si quieres conservar los datos.**
+
+Para cambiar valores opcionales, utiliza el archivo .env habitual. Los valores predeterminados son HTTP_PORT=8000, HTTP_TIME_ZONE=America/La_Paz y HTTP_IDLE_SECONDS=1800. Los datos de acceso se introducen por contraseña. HTTP no cifra el tráfico. No se ejecutan antivirus, certificados, proxy ni respaldos automáticos. Usa solo archivos confiables.
+
+## Si ya tienes una VM anterior de Kali
+
+La instalación nueva crea un proyecto independiente. Para continuar con el proyecto temporal judicialqa original, conserva una copia de la VM y deja sus contenedores web y db en marcha. Desde la carpeta de esta versión ejecuta en su lugar:
 
 ```bash
-copy .env.example .env         # en Windows
-# cp .env.example .env         # en Linux/Mac
+sudo bash tools/actualizar_qa.sh judicialqaa0f347d8a02f544a
 ```
 
-Crea la base de datos en PostgreSQL (el nombre debe coincidir con `DB_NAME` en tu `.env`), luego:
+Usa el identificador de tu instalación si es otro. El script comprueba el volumen anterior, reutiliza sus credenciales y adjuntos, detiene los servicios extra y sustituye la aplicación web. No ejecuta migraciones pendientes en esa base. Conserva las rutas temporales originales de Kali, que pueden desaparecer al reiniciar el sistema operativo. No borres esas carpetas. Para detener y volver a iniciar los dos contenedores anteriores usa `docker stop` y `docker start` con sus nombres. El comando sin opciones `docker compose up` corresponde a la instalación nueva.
 
-```bash
-python manage.py migrate
-python manage.py seed_catalogos      # carga categorías y estados iniciales
-python manage.py createsuperuser     # tu primer usuario administrador
-python manage.py runserver
-```
-
-Abre `http://127.0.0.1:8000/`.
-
-## Variables de entorno
-
-Consulte [`.env.example`](.env.example) y los [requisitos de producción](docs/FASE_2.md). El `.env` real
-**nunca se sube a git** (ver `.gitignore`) porque contiene contraseñas y claves.
-
-| Variable | Para qué sirve |
-|---|---|
-| `SECRET_KEY` | Clave interna de Django (firma de sesiones, tokens). Debe ser secreta y distinta por entorno. |
-| `DEBUG` | `True` en desarrollo (muestra errores detallados), `False` en producción. |
-| `ALLOWED_HOSTS` | Dominios/IPs desde los que se puede servir el sitio. |
-| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | Conexión a PostgreSQL. |
-| `ADMIN_EMAIL` | Si lo configuras, recibes un correo automático cuando ocurre un error 500 en producción. |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | Datos del servidor SMTP para poder enviar ese correo. Si los dejas vacíos, el sistema funciona igual, solo no manda avisos por correo. |
+Desde Windows puedes abrir un túnel con `ssh -N -L 8000:127.0.0.1:8000 kali@IP_DE_LA_VM` y acceder por la misma dirección local.
 
 ## Roles del sistema
 
@@ -113,20 +56,4 @@ Sin un módulo de configuración impuesto por el entorno, el comando utiliza SQL
 memoria y archivos temporales. La prueba de concurrencia requiere PostgreSQL. El
 [procedimiento de integración](docs/RESULTADOS_FASE_1.md) usa un clúster desechable.
 
-## Logs
-
-En producción prepare el directorio privado `logs/` con permisos de escritura para Django.
-Los registros de la aplicación usan metadatos limitados en consola y en `logs/django.log`.
-Para alertas por correo configure `ADMIN_EMAIL`, remitente y SMTP con STARTTLS.
-
-## PostgreSQL
-
-Las pruebas locales usan una base independiente. Fuera de Compose, la configuración de producción
-exige TLS con verificación del servidor por defecto. El servicio web de Compose usa la red privada
-local sin cifrado PostgreSQL. Ver [procedimiento de ensayo y límites](docs/FASE_3.md).
-
-## Despliegue institucional
-
-Siga el [procedimiento de ensayo](docs/FASE_1.md#despliegue-de-ensayo).
-La validación de la infraestructura completa sigue pendiente. Consulte los expedientes y documentos
-únicamente por las vistas autorizadas.
+Los informes anteriores en docs describen versiones históricas. Para el uso personal sigue este README.

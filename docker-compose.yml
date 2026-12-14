@@ -1,3 +1,5 @@
+# Acceso personal por HTTP en http://127.0.0.1:8000/
+name: judicial
 x-limits: &limits
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
@@ -11,56 +13,31 @@ x-limits: &limits
   mem_limit: 1g
   stop_grace_period: 60s
 
-x-app: &app
-  <<: *limits
-  build: .
-  user: "10001:10001"
-  read_only: true
-  tmpfs:
-    - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
-    - /app/logs:rw,noexec,nosuid,nodev,size=32m,uid=10001,gid=10001
-
-x-django: &django
-  DJANGO_SETTINGS_MODULE: gestion_procesos.config.production
-  CLAMAV_HOST: antivirus
-  CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
-  HSTS_INCLUDE_SUBDOMAINS: ${HSTS_INCLUDE_SUBDOMAINS:-False}
-  HSTS_PRELOAD: ${HSTS_PRELOAD:-False}
-  SESSION_IDLE_TIMEOUT: ${SESSION_IDLE_TIMEOUT:-1800}
-  DEBUG: "False"
-  SECRET_KEY_FILE: /run/secrets/django_key
-  ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Defina ALLOWED_HOSTS}
-  # Solo para la red de datos local del mismo host. PostgreSQL externo exige TLS.
-  DB_SSLMODE: disable
-  DB_HOST: db
-  DB_PORT: "5432"
-  DB_NAME: ${DB_NAME:?Defina DB_NAME}
-
 services:
   db:
     <<: *limits
-    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    build:
+      context: .
+      target: db
     user: postgres
     shm_size: 256m
     mem_limit: 2g
-    secrets: [admin_password, app_password, migration_password, backup_password]
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME:?}
+      POSTGRES_DB: judicialqa
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+    # La contraseña administrativa solo se necesita al inicializar el volumen.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          export POSTGRES_PASSWORD="$$(head -c 48 /dev/urandom | base64)"
+        fi
+        exec docker-entrypoint.sh postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - type: bind
-        source: ./deploy/roles.sql
-        target: /roles.sql
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ./deploy/init-roles.sh
-        target: /docker-entrypoint-initdb.d/10-roles.sh
-        read_only: true
-        bind: {create_host_path: false}
+      - claves:/run/judicial
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U postgres -d "$$POSTGRES_DB"']
       interval: 5s
@@ -68,163 +45,52 @@ services:
       retries: 20
     networks: [datos]
 
-  migrate:
-    <<: *app
-    secrets: [django_key, migration_password]
-    command: ["migrar_y_autorizar"]
-    restart: "no"
-    environment:
-      <<: *django
-      DB_USER: judicial_migrador
-      DB_PASSWORD_FILE: /run/secrets/migration_password
+  web:
+    <<: *limits
+    build:
+      context: .
+      target: runtime
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
     depends_on:
       db:
         condition: service_healthy
-    networks: [datos]
-
-  antivirus:
-    <<: *limits
-    image: clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
-    user: clamav
-    entrypoint: ["/init-unprivileged"]
-    mem_limit: 4g
-    healthcheck:
-      test: ["CMD", "clamdscan", "--ping=1"]
-      interval: 20s
-      timeout: 10s
-      retries: 6
-      start_period: 5m
-    restart: unless-stopped
-    volumes:
-      - firmas:/var/lib/clamav
-    networks: [analisis]
-
-  web:
-    <<: *app
-    restart: unless-stopped
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      antivirus:
-        condition: service_healthy
+    ports:
+      - target: 8000
+        published: "${HTTP_PORT:-8000}"
+        host_ip: 0.0.0.0
     environment:
-      <<: *django
+      DJANGO_SETTINGS_MODULE: gestion_procesos.settings
+      HTTP_TIME_ZONE: ${HTTP_TIME_ZONE:-America/La_Paz}
+      HTTP_IDLE_SECONDS: "${HTTP_IDLE_SECONDS:-1800}"
+      SECRET_KEY_FILE: /run/judicial/django_key
+      DB_NAME: judicialqa
+      DB_HOST: db
+      DB_PORT: "5432"
+      JUDICIAL_BASE_EXISTENTE: "${JUDICIAL_BASE_EXISTENTE:-0}"
       DB_USER: judicial_app
-      DB_CONN_MAX_AGE: ${DB_CONN_MAX_AGE:-60}
-      DB_PASSWORD_FILE: /run/secrets/app_password
-      TRUST_TLS_PROXY: "True"
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      EMAIL_HOST: ${EMAIL_HOST:-}
-      EMAIL_PORT: ${EMAIL_PORT:-587}
-      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
-      EMAIL_HOST_PASSWORD_FILE: /run/secrets/smtp_password
-      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
-      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
-    secrets: [django_key, app_password, smtp_password]
-    mem_limit: 2g
-    stop_grace_period: 140s
+      DB_PASSWORD_FILE: /run/judicial/app_password
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777
       - /app/staticfiles:rw,noexec,nosuid,nodev,size=256m,uid=10001,gid=10001
     volumes:
-      - type: bind
-        source: ${MEDIA_DIR:?}
-        target: /app/media
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${LOG_DIR:?}
-        target: /app/logs
-        bind: {create_host_path: false}
+      - ${JUDICIAL_MEDIA:-media}:/app/media
+      - ${JUDICIAL_CLAVES:-claves}:/run/judicial:ro
     healthcheck:
-      test: ["CMD", "python", "-m", "deploy.health"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login/', timeout=5).close()"]
+      interval: 15s
+      timeout: 8s
+      retries: 4
       start_period: 90s
-    networks: [datos, frontal, analisis]
-
-  proxy:
-    <<: *limits
-    image: nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
-    user: "101:101"
-    entrypoint: ["nginx", "-g", "daemon off;"]
-    read_only: true
-    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-    ports: ["443:8443"]
-    depends_on:
-      web:
-        condition: service_healthy
-    volumes:
-      - type: bind
-        source: ./deploy/nginx.conf
-        target: /etc/nginx/nginx.conf
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${TLS_CERT_DIR:?}
-        target: /etc/nginx/tls
-        read_only: true
-        bind: {create_host_path: false}
-    networks: [frontal]
-
-  backup:
-    <<: *limits
-    build: ./deploy/backup
-    user: "10001:10001"
-    read_only: true
-    secrets: [backup_password]
-    restart: unless-stopped
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    environment:
-      PGHOST: db
-      PGDATABASE: ${DB_NAME:?}
-      PGUSER: judicial_respaldo
-      BACKUP_RECIPIENT: ${BACKUP_RECIPIENT:?}
-    volumes:
-      - type: bind
-        source: ${MEDIA_DIR:?}
-        target: /media
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${BACKUP_DIR:?}
-        target: /backups
-        bind: {create_host_path: false}
-    healthcheck:
-      test: ["CMD", "/bin/sh", "/salud.sh"]
-      interval: 1m
-      start_period: 15m
-      retries: 3
-    networks: [datos]
+    networks: [datos, http_local]
 
 volumes:
   postgres_data:
-  firmas:
+  media:
+  claves:
 
 networks:
   datos:
     internal: true
-  frontal:
-  analisis:
-
-secrets:
-  admin_password:
-    file: ${SECRETS_DIR:?}/admin_password
-  app_password:
-    file: ${SECRETS_DIR:?}/app_password
-  migration_password:
-    file: ${SECRETS_DIR:?}/migration_password
-  backup_password:
-    file: ${SECRETS_DIR:?}/backup_password
-  django_key:
-    file: ${SECRETS_DIR:?}/django_key
-  smtp_password:
-    file: ${SECRETS_DIR:?}/smtp_password
+  http_local:
