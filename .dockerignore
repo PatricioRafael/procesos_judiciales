@@ -53,3 +53,13 @@ desktop.ini
 *.age
 backups/
 certs/
+
+secrets/
+secretos/
+*.secret
+**/.env*
+**/*.pem
+**/*.key
+**/secrets/
+**/secretos/
+**/*.secret

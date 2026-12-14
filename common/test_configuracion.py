@@ -25,11 +25,36 @@ def produccion(**overrides):
         DB_PORT="5432", DB_HOST="db", CLAMAV_HOST="antivirus",
     )
     env.update(overrides)
+    env = {k: v for k, v in env.items() if v is not None}
     with patch.dict(os.environ, env, clear=True):
         return runpy.run_module("gestion_procesos.config.production")
 
 
 class ConfiguracionTest(SimpleTestCase):
+    def test_archivos_compose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta = Path(tmp) / "secreto"
+            clave = secrets.token_urlsafe(64)
+            ruta.write_bytes((clave + "\n").encode())
+            db = produccion(DB_PASSWORD=None, DB_PASSWORD_FILE=str(ruta))
+            self.assertEqual(db["DATABASES"]["default"]["PASSWORD"], clave)
+            self.assertEqual(produccion(SECRET_KEY=None, SECRET_KEY_FILE=str(ruta))["SECRET_KEY"], clave)
+            ruta.write_bytes(b"")
+            self.assertEqual(produccion(EMAIL_HOST_PASSWORD_FILE=str(ruta))["EMAIL_HOST_PASSWORD"], "")
+
+    def test_secreto_ambiguo_ausente_o_invalido(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta = Path(tmp) / "clave"
+            with self.assertRaises(ImproperlyConfigured):
+                produccion(DB_PASSWORD=None, DB_PASSWORD_FILE=str(ruta))
+            ruta.write_text(secrets.token_urlsafe(40))
+            with self.assertRaises(ImproperlyConfigured):
+                produccion(DB_PASSWORD_FILE=str(ruta))
+            for valor in [b"", b"abc", b"a" * 30 + b"\nsegunda linea", b"\xff"]:
+                ruta.write_bytes(valor)
+                with self.assertRaises(ImproperlyConfigured):
+                    produccion(DB_PASSWORD=None, DB_PASSWORD_FILE=str(ruta))
+
     def test_produccion_rechaza_incompletos_y_valores_inseguros(self):
         casos = {
             "DEBUG": ["True", "invalido"], "SECRET_KEY": ["", "corta", "x" * 64],

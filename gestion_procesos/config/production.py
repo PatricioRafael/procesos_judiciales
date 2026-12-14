@@ -1,4 +1,5 @@
 """Producción solo acepta variables inyectadas. Sin lectura implícita de .env."""
+from pathlib import Path
 from ipaddress import ip_address
 from urllib.parse import urlsplit
 import re
@@ -15,8 +16,18 @@ _env = Config(RepositoryEmpty())
 
 def config(nombre, **kwargs):
     try:
-        valor = _env(nombre, **kwargs)
-    except (ValueError, UndefinedValueError):
+        archivo = _env(nombre + "_FILE", default="") if nombre in {
+            "SECRET_KEY", "DB_PASSWORD", "EMAIL_HOST_PASSWORD"
+        } else ""
+        if archivo:
+            if _env(nombre, default=None) is not None:
+                raise ImproperlyConfigured(f"Defina solo una fuente para {nombre}.")
+            valor = Path(archivo).read_text(encoding="utf-8").rstrip("\n")
+            if "\n" in valor or "\x00" in valor:
+                raise ValueError
+        else:
+            valor = _env(nombre, **kwargs)
+    except (OSError, ValueError, UndefinedValueError):
         raise ImproperlyConfigured(f"Revise la variable {nombre}.") from None
     if "default" not in kwargs and not str(valor).strip():
         raise ImproperlyConfigured(f"Falta la variable {nombre}.")

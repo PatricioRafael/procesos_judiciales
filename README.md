@@ -4,6 +4,9 @@ Sistema en Django para que la Gobernación Autónoma Departamental de Potosí ad
 procesos judiciales: expedientes, historial de actuaciones, acciones futuras, documentos
 adjuntos y un calendario de audiencias/vencimientos.
 
+> **Fase 4 de Docker**. Antes de arrancar Compose consulte la [guía de despliegue y validación](docs/FASE_4.md).
+> Cambian los secretos y las rutas de datos. La prueba integral en Docker sigue pendiente.
+>
 > **Fase 3 de PostgreSQL**. Lea la [matriz de privilegios, migraciones y mediciones](docs/FASE_3.md).
 > La instalación institucional requiere aplicar los permisos con el migrador y comprobar
 > el rol web. Los usuarios se desactivan y los históricos se conservan.

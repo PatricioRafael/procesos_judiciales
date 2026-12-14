@@ -33,3 +33,7 @@ Thumbs.db
 *.age
 backups/
 certs/
+
+secrets/
+secretos/
+*.secret

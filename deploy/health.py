@@ -4,7 +4,7 @@ import socket
 
 web = http.client.HTTPConnection("127.0.0.1", 8000, timeout=4)
 web.request("GET", "/login/", headers={
-    "Host": os.environ["ALLOWED_HOSTS"].split(",")[0],
+    "Host": os.environ["ALLOWED_HOSTS"].split(",")[0].strip(),
     "X-Forwarded-Proto": "https",
 })
 if web.getresponse().status != 200:
