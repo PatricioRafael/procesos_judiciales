@@ -1,5 +1,8 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
+from catalogos.utils import normalizar_mayusculas
+from usuarios.models import es_admin_juridico
+from procesos.acceso import procesos_visibles
 
 from catalogos.models import Categoria, EstadoProceso, Juzgado, Parte, TipoProceso
 from procesos.models import (
@@ -24,13 +27,32 @@ class CategoriaSerializer(serializers.ModelSerializer):
         fields = ["id", "nombre", "orden"]
 
 
-class TipoProcesoSerializer(serializers.ModelSerializer):
+class NombreCatalogoMixin:
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        nombre = attrs.get("nombre", getattr(self.instance, "nombre", ""))
+        if "nombre" in attrs:
+            nombre = attrs["nombre"] = normalizar_mayusculas(nombre)
+            if len(nombre) > 255:
+                raise serializers.ValidationError({"nombre": "El nombre normalizado excede 255 caracteres."})
+        qs = self.Meta.model.objects.filter(nombre__iexact=nombre)
+        if self.Meta.model is TipoProceso:
+            categoria = attrs.get("categoria", getattr(self.instance, "categoria", None))
+            qs = qs.filter(categoria=categoria)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError({"nombre": "El nombre ya existe en este catálogo."})
+        return attrs
+
+
+class TipoProcesoSerializer(NombreCatalogoMixin, serializers.ModelSerializer):
     class Meta:
         model = TipoProceso
         fields = ["id", "nombre", "categoria"]
 
 
-class JuzgadoSerializer(serializers.ModelSerializer):
+class JuzgadoSerializer(NombreCatalogoMixin, serializers.ModelSerializer):
     class Meta:
         model = Juzgado
         fields = ["id", "nombre", "tipo"]
@@ -62,7 +84,15 @@ class DetalleContratoSerializer(serializers.ModelSerializer):
         fields = ["proyecto", "nro_contrato", "fecha_contrato", "motivo_demanda"]
 
 
-class HistorialEstadoSerializer(serializers.ModelSerializer):
+class SubrecursoSerializer(serializers.ModelSerializer):
+    def get_fields(self):
+        fields = super().get_fields()
+        if "request" in self.context:
+            fields["proceso"].queryset = procesos_visibles(self.context["request"].user)
+        return fields
+
+
+class HistorialEstadoSerializer(SubrecursoSerializer):
     usuario = UsuarioResumenSerializer(read_only=True)
     estado_nuevo_nombre = serializers.CharField(source="estado_nuevo.nombre", read_only=True)
 
@@ -75,10 +105,16 @@ class HistorialEstadoSerializer(serializers.ModelSerializer):
         read_only_fields = ["usuario", "creado_en"]
 
 
-class AccionFuturaSerializer(serializers.ModelSerializer):
+class AccionFuturaSerializer(SubrecursoSerializer):
+    def validate_responsable_id(self, value):
+        user = self.context["request"].user
+        if not es_admin_juridico(user) and value != user:
+            raise serializers.ValidationError("Responsable no autorizado.")
+        return value
+
     responsable = UsuarioResumenSerializer(read_only=True)
     responsable_id = serializers.PrimaryKeyRelatedField(
-        source="responsable", queryset=User.objects.all(), write_only=True, required=False
+        source="responsable", queryset=User.objects.filter(is_active=True, perfil__activo=True), write_only=True, required=False
     )
 
     class Meta:
@@ -94,14 +130,11 @@ class DocumentoProcesoSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentoProceso
         fields = [
-            "id", "uuid", "proceso", "nombre", "nombre_documento", "nombre_original", "nombre_archivo_fisico", "ruta_archivo",
+            "id", "uuid", "proceso", "nombre", "nombre_documento", "nombre_original",
             "extension", "mime_type", "tipo", "tamanio", "hash_sha256", "usuario_id", "subido_por", "fecha_subida",
             "fecha_actualizacion", "estado",
         ]
-        read_only_fields = [
-            "id", "uuid", "nombre_archivo_fisico", "ruta_archivo", "extension", "mime_type", "tamanio",
-            "hash_sha256", "usuario_id", "subido_por", "fecha_subida", "fecha_actualizacion",
-        ]
+        read_only_fields = fields
 
 
 class ProcesoListaSerializer(serializers.ModelSerializer):
@@ -134,7 +167,7 @@ class ProcesoDetalleSerializer(serializers.ModelSerializer):
     detalle_contrato = DetalleContratoSerializer(required=False)
     abogado_responsable = UsuarioResumenSerializer(read_only=True)
     abogado_responsable_id = serializers.PrimaryKeyRelatedField(
-        source="abogado_responsable", queryset=User.objects.all(), write_only=True, required=False
+        source="abogado_responsable", queryset=User.objects.filter(is_active=True, perfil__activo=True), write_only=True, required=False
     )
 
     class Meta:
@@ -145,7 +178,19 @@ class ProcesoDetalleSerializer(serializers.ModelSerializer):
             "fecha_registro", "activo", "creado_en", "actualizado_en",
             "partes", "historial", "acciones_futuras", "documentos", "detalle_contrato",
         ]
-        read_only_fields = ["creado_en", "actualizado_en"]
+        read_only_fields = ["creado_en", "actualizado_en", "nro_correlativo"]
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        if not es_admin_juridico(user) and attrs.get("abogado_responsable", user) != user:
+            raise serializers.ValidationError("Reasignación no autorizada.")
+        categoria = attrs.get("categoria", getattr(self.instance, "categoria", None))
+        tipo = attrs.get("tipo_proceso", getattr(self.instance, "tipo_proceso", None))
+        if self.instance and categoria != self.instance.categoria:
+            raise serializers.ValidationError("El traslado de categoría requiere revisión del correlativo.")
+        if tipo and tipo.categoria_id != categoria.pk:
+            raise serializers.ValidationError("El tipo no pertenece a la categoría.")
+        return attrs
 
     def update(self, instance, validated_data):
         detalle_data = validated_data.pop("detalle_contrato", None)

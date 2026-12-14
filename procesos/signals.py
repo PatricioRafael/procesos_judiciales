@@ -23,7 +23,9 @@ def guardar_estado_previo(sender, instance, **kwargs):
         instance._estado_previo = None
         return
     try:
-        anterior = Proceso.objects.get(pk=instance.pk)
+        anterior = Proceso.objects.select_related(
+            "categoria", "tipo_proceso__categoria", "juzgado", "estado_actual", "abogado_responsable"
+        ).get(pk=instance.pk)
     except Proceso.DoesNotExist:
         instance._estado_previo = None
         return

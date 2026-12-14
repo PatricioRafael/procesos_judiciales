@@ -45,7 +45,7 @@
                         <input type="text" name="parte_activa" list="lista-partes" class="form-control mb-2" required
                                value="{{ form.parte_activa.value|default:'' }}" maxlength="500">
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="agregarFila('activa')">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-agregar-parte="activa">
                         <i class="bi bi-plus-lg"></i> Agregar otro
                     </button>
                     {{ form.parte_activa.errors }}
@@ -56,7 +56,7 @@
                         <input type="text" name="parte_pasiva" list="lista-partes" class="form-control mb-2"
                                value="{{ form.parte_pasiva.value|default:'' }}" maxlength="500">
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="agregarFila('pasiva')">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-agregar-parte="pasiva">
                         <i class="bi bi-plus-lg"></i> Agregar otro
                     </button>
                     {{ form.parte_pasiva.errors }}
@@ -114,16 +114,22 @@
 <style>.errorlist { list-style: none; padding: 0; margin: .3rem 0 0; color: var(--color-red); font-size: .82rem; }
 .errorlist li::before { content: "⚠ "; }</style>
 
-<script>
-    function agregarFila(tipo) {
+<script nonce="{{ csp_nonce }}">
+document.querySelectorAll("[data-agregar-parte]").forEach(boton => {
+    boton.addEventListener("click", () => agregarFila(boton.dataset.agregarParte));
+});
+
+function agregarFila(tipo) {
+    if (!["activa", "pasiva"].includes(tipo)) return;
     const contenedor = document.querySelector(`#contenedor-parte-${tipo}`);
     const fila = document.createElement("div");
     fila.className = "input-group mb-2";
     fila.innerHTML = `
         <input type="text" name="parte_${tipo}" list="lista-partes" class="form-control" maxlength="500">
-        <button type="button" class="btn btn-outline-danger" onclick="this.parentElement.remove()" title="Quitar">
+        <button type="button" class="btn btn-outline-danger" title="Quitar">
             <i class="bi bi-x-lg"></i>
         </button>`;
+    fila.querySelector("button").addEventListener("click", () => fila.remove());
     contenedor.appendChild(fila);
 }
 

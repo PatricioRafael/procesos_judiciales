@@ -673,6 +673,7 @@
     </nav>
 
     <div class="sidebar-footer">
+        <a href="{% url 'cambiar_clave' %}" class="d-block mb-2">Cambiar contraseña</a>
         <form method="post" action="{% url 'logout' %}">
             {% csrf_token %}
             <button type="submit" class="btn btn-link p-0 text-decoration-none w-100 text-start" style="color: var(--color-gray); display:flex; align-items:center; gap:.6rem; padding:.5rem .75rem !important; font-size:.9rem;">
@@ -683,13 +684,13 @@
     {% endif %}
 </aside>
 
-<div class="sidebar-backdrop" id="sidebarBackdrop" onclick="cerrarSidebar()"></div>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
 <div class="main-wrapper">
     {% if user.is_authenticated %}
     <div class="topbar">
         <div class="d-flex align-items-center">
-            <button class="btn-menu" type="button" onclick="abrirSidebar()"><i class="bi bi-list"></i></button>
+            <button class="btn-menu" type="button" id="abrirSidebar"><i class="bi bi-list"></i></button>
             <h4 class="mb-0">{% block page_title %}Panel de Control{% endblock %}</h4>
         </div>
         <div class="d-flex align-items-center gap-3">
@@ -787,8 +788,10 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script nonce="{{ csp_nonce }}">
+document.getElementById("abrirSidebar")?.addEventListener("click", abrirSidebar);
+document.getElementById("sidebarBackdrop")?.addEventListener("click", cerrarSidebar);
 function abrirSidebar() {
     document.querySelector(".sidebar").classList.add("abierto");
     document.querySelector("#sidebarBackdrop").classList.add("visible");

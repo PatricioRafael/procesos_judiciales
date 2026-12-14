@@ -57,7 +57,7 @@ class GestionUsuariosPermisosTest(TestCase):
 
     def test_editar_nombre_de_usuario_duplicado_es_rechazado(self):
         self.client.login(username="admin_sistema", password=CLAVE)
-        otro_usuario = User.objects.create_user("otro_usuario", password=CLAVE)
+        User.objects.create_user("otro_usuario", password=CLAVE)
 
         url = reverse("usuarios:editar", args=[self.admin_juridico.pk])
         post_data = {

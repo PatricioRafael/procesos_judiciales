@@ -11,6 +11,6 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'gestion_procesos.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'gestion_procesos.config.production')
 
 application = get_wsgi_application()

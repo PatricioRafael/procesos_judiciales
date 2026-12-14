@@ -18,6 +18,12 @@ CATALOGOS = {
 }
 
 
+def obtener_catalogo(slug):
+    if slug not in CATALOGOS:
+        raise Http404
+    return CATALOGOS[slug]
+
+
 class SoloAdminJuridicoMixin(UserPassesTestMixin):
     def test_func(self):
         return es_admin_juridico(self.request.user)
@@ -28,9 +34,7 @@ class SoloAdminJuridicoMixin(UserPassesTestMixin):
 
 class CatalogoListView(LoginRequiredMixin, SoloAdminJuridicoMixin, View):
     def get(self, request, slug):
-        config = CATALOGOS.get(slug)
-        if not config:
-            raise Http404
+        config = obtener_catalogo(slug)
         qs = config["model"].objects.all()
         if config["select_related"]:
             qs = qs.select_related(config["select_related"])
@@ -41,13 +45,13 @@ class CatalogoListView(LoginRequiredMixin, SoloAdminJuridicoMixin, View):
 
 class CatalogoCreateView(LoginRequiredMixin, SoloAdminJuridicoMixin, View):
     def get(self, request, slug):
-        config = CATALOGOS[slug]
+        config = obtener_catalogo(slug)
         return render(request, "catalogos/formulario.html", {
             "form": config["form"](), "slug": slug, "titulo": config["titulo"], "modo": "crear",
         })
 
     def post(self, request, slug):
-        config = CATALOGOS[slug]
+        config = obtener_catalogo(slug)
         form = config["form"](request.POST)
         if form.is_valid():
             form.save()
@@ -60,14 +64,14 @@ class CatalogoCreateView(LoginRequiredMixin, SoloAdminJuridicoMixin, View):
 
 class CatalogoUpdateView(LoginRequiredMixin, SoloAdminJuridicoMixin, View):
     def get(self, request, slug, pk):
-        config = CATALOGOS[slug]
+        config = obtener_catalogo(slug)
         objeto = get_object_or_404(config["model"], pk=pk)
         return render(request, "catalogos/formulario.html", {
             "form": config["form"](instance=objeto), "slug": slug, "titulo": config["titulo"], "modo": "editar",
         })
 
     def post(self, request, slug, pk):
-        config = CATALOGOS[slug]
+        config = obtener_catalogo(slug)
         objeto = get_object_or_404(config["model"], pk=pk)
         form = config["form"](request.POST, instance=objeto)
         if form.is_valid():

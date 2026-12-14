@@ -13,7 +13,7 @@
         <span class="text-muted-gadp small text-uppercase" style="letter-spacing:.08em;">{{ proceso.categoria.nombre }} · Nº {{ proceso.nro_correlativo }}</span>
         <h3 class="mb-1">Expediente {{ proceso.nurej|default:"sin NUREJ asignado" }}</h3>
         <p class="text-muted-gadp mb-0">
-            {% with activa=proceso.partes_activas.first pasiva=proceso.partes_pasivas.first %}
+            {% with activa=proceso.primera_activa pasiva=proceso.primera_pasiva %}
             {{ activa.parte.nombre|default:"—" }} vs. {{ pasiva.parte.nombre|default:"—" }}
             {% endwith %}
         </p>
@@ -321,7 +321,7 @@
         </form>
     </div>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener("DOMContentLoaded", function() {
     const inputDetalle = document.getElementById("inputDocumentosDetalle");
     if (inputDetalle) {

@@ -18,8 +18,10 @@ class TipoProcesoForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_nombre(self):
         nombre = normalizar_mayusculas(self.cleaned_data["nombre"])
-        categoria = self.data.get("categoria")
-        duplicado = TipoProceso.objects.filter(nombre__iexact=nombre, categoria_id=categoria)
+        categoria = self.cleaned_data.get("categoria")
+        if categoria is None:
+            return nombre
+        duplicado = TipoProceso.objects.filter(nombre__iexact=nombre, categoria=categoria)
         if self.instance.pk:
             duplicado = duplicado.exclude(pk=self.instance.pk)
         if duplicado.exists():

@@ -1,8 +1,21 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import User
+from django.contrib.admin.forms import AdminAuthenticationForm
+
+from usuarios.forms import IngresoInstitucional
 
 from usuarios.models import Perfil, RegistroAuditoria
+
+
+class IngresoTecnico(AdminAuthenticationForm, IngresoInstitucional):
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        if not user.is_superuser:
+            raise self.get_invalid_login_error()
+
+
+admin.site.login_form = IngresoTecnico
 
 
 class PerfilInline(admin.StackedInline):
@@ -12,6 +25,16 @@ class PerfilInline(admin.StackedInline):
 
 
 class UserAdmin(DjangoUserAdmin):
+    def get_readonly_fields(self, request, obj=None):
+        campos = super().get_readonly_fields(request, obj)
+        if obj and obj.pk == request.user.pk:
+            return (*campos, "is_active", "is_staff", "is_superuser")
+        return campos
+
+    def has_delete_permission(self, request, obj=None):
+        # La baja es lógica para preservar los vínculos históricos.
+        return False
+
     inlines = (PerfilInline,)
     list_display = ("username", "get_full_name", "email", "get_rol", "is_active", "is_superuser")
 
@@ -47,4 +70,4 @@ class RegistroAuditoriaAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return False

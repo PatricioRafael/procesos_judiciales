@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Verificación de acceso</title></head>
+<body><main><h1>Verificación de acceso</h1>
+{% if dispositivo %}
+<form method="post">{% csrf_token %}
+<label>Código del autenticador <input name="token" inputmode="numeric" autocomplete="one-time-code" required></label>
+<button>Verificar</button></form>
+{% if error %}<p role="alert">Código incorrecto o vencido. Espere antes de volver a intentar.</p>{% endif %}
+{% else %}<p>Solicite al administrador institucional el alta de su autenticador.</p>{% endif %}
+<form action="{% url 'logout' %}" method="post">{% csrf_token %}<button>Cerrar sesión</button></form>
+</main></body></html>

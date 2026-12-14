@@ -60,7 +60,7 @@
                 <span class="input-group-text bg-white"><i class="bi bi-calendar3"></i></span>
                 <input type="text" id="rangoFechas" class="form-control" placeholder="Seleccionar rango..." readonly
                        style="background:#fff; cursor:pointer;">
-                <button type="button" class="btn btn-outline-secondary" onclick="limpiarRango()" title="Quitar filtro de fechas">
+                <button type="button" class="btn btn-outline-secondary" id="limpiarRango" title="Quitar filtro de fechas">
                     <i class="bi bi-x"></i>
                 </button>
             </div>
@@ -106,7 +106,7 @@
                     </td>
                     <td><span class="badge bg-light text-dark border">{{ proceso.categoria.nombre }}</span></td>
                     <td>
-                        {% with activa=proceso.partes_activas.first pasiva=proceso.partes_pasivas.first %}
+                        {% with activa=proceso.primera_activa pasiva=proceso.primera_pasiva %}
                         <div class="fw-semibold text-dark">{{ activa.parte.nombre|default:"GADP" }}</div>
                         <div class="text-muted-gadp small"><span class="badge bg-light text-secondary border me-1" style="font-size:0.65rem;">vs</span>{{ pasiva.parte.nombre|default:"—" }}</div>
                         {% endwith %}
@@ -162,8 +162,9 @@
         .litepicker .container__months { width: auto !important; }
     }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/litepicker/dist/litepicker.js"></script>
-<script>
+<script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/litepicker/dist/litepicker.js"></script>
+<script nonce="{{ csp_nonce }}">
+document.getElementById("limpiarRango")?.addEventListener("click", limpiarRango);
 const inputRango = document.querySelector("#rangoFechas");
 const inputDesde = document.querySelector("#fechaDesde");
 const inputHasta = document.querySelector("#fechaHasta");

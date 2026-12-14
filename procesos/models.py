@@ -36,7 +36,14 @@ class Proceso(models.Model):
         verbose_name = "Proceso"
         verbose_name_plural = "Procesos"
         ordering = ["-creado_en"]
-        indexes = [models.Index(fields=["categoria", "estado_actual"])]
+        indexes = [
+            models.Index(fields=["categoria", "estado_actual"]),
+            models.Index(fields=["-actualizado_en", "-id"], name="proc_actualizado_id"),
+            models.Index(fields=["abogado_responsable", "-actualizado_en", "-id"], name="proc_abogado_actualizado"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["categoria", "nro_correlativo"], name="proceso_correlativo_categoria")
+        ]
 
     def __str__(self):
         return f"[{self.categoria.nombre} #{self.nro_correlativo}] {self.nurej or 's/n'}"
@@ -52,6 +59,14 @@ class Proceso(models.Model):
     def partes_pasivas(self):
         return self.partes.filter(rol=ProcesoParte.Rol.PASIVA)
     
+    @property
+    def primera_activa(self):
+        return next((p for p in self.partes.all() if p.rol == ProcesoParte.Rol.ACTIVA), None)
+
+    @property
+    def primera_pasiva(self):
+        return next((p for p in self.partes.all() if p.rol == ProcesoParte.Rol.PASIVA), None)
+
     @property
     def abogado_a_cargo(self):
         if self.abogado_responsable:
@@ -72,6 +87,9 @@ class ProcesoParte(models.Model):
         verbose_name = "Parte del proceso"
         verbose_name_plural = "Partes del proceso"
         unique_together = ("proceso", "parte", "rol")
+        constraints = [
+            models.CheckConstraint(condition=models.Q(rol__in=["ACTIVA", "PASIVA"]), name="parte_rol_valido")
+        ]
 
     def __str__(self):
         return f"{self.parte.nombre} ({self.get_rol_display()})"
@@ -128,6 +146,10 @@ class AccionFutura(models.Model):
         verbose_name = "Acción futura"
         verbose_name_plural = "Acciones futuras"
         ordering = ["completada", "fecha_limite"]
+        indexes = [
+            models.Index(fields=["fecha_limite", "id"], condition=models.Q(completada=False),
+                         name="accion_pendiente_fecha"),
+        ]
 
     def __str__(self):
         return f"{self.descripcion[:60]} ({self.proceso})"
@@ -167,6 +189,11 @@ class DocumentoProceso(models.Model):
         verbose_name = "Documento del proceso"
         verbose_name_plural = "Documentos del proceso"
         ordering = ["-fecha_subida"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(tamanio__gte=0), name="documento_tamanio_valido"),
+            models.CheckConstraint(condition=models.Q(estado__in=["activo", "inactivo", "eliminado"]),
+                                   name="documento_estado_valido"),
+        ]
 
     def __str__(self):
         return self.nombre_documento or self.descripcion or self.nombre_original or str(self.uuid)
@@ -184,7 +211,7 @@ class DocumentoProceso(models.Model):
         if not bytes_val and self.archivo:
             try:
                 bytes_val = self.archivo.size
-            except Exception:
+            except (OSError, ValueError, NotImplementedError):
                 bytes_val = 0
         if not bytes_val:
             return "0 B"
@@ -194,6 +221,17 @@ class DocumentoProceso(models.Model):
             bytes_val /= 1024.0
         return f"{bytes_val:.1f} TB"
     
+class VersionDocumento(models.Model):
+    """Resguardo privado de versiones retiradas. El archivo físico es inmutable."""
+    proceso = models.ForeignKey(Proceso, on_delete=models.PROTECT)
+    documento_id = models.BigIntegerField()
+    metadatos = models.JSONField()
+    archivo = models.CharField(max_length=500)
+    motivo = models.CharField(max_length=20)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    fecha = models.DateTimeField(auto_now_add=True)
+
+
 class Evento(models.Model):
 
     class Tipo(models.TextChoices):
@@ -218,6 +256,7 @@ class Evento(models.Model):
         verbose_name = "Evento"
         verbose_name_plural = "Eventos"
         ordering = ["fecha", "hora"]
+        indexes = [models.Index(fields=["fecha", "hora"], name="evento_fecha_hora")]
 
     def __str__(self):
         return f"{self.titulo} ({self.fecha})"

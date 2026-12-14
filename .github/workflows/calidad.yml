@@ -1,0 +1,44 @@
+name: Calidad Django
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  calidad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DJANGO_SETTINGS_MODULE: gestion_procesos.test_settings
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preparar Python 3.12 y PostgreSQL 16
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3.12-venv postgresql-16 postgresql-client-16 age
+          python3.12 -m venv .venv
+          .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r deploy/requirements.lock
+          .venv/bin/python -m pip install --only-binary=:all: -r requirements-quality.txt
+          .venv/bin/python -m pip check
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Análisis estático y migraciones
+        run: |
+          ruff check catalogos common core_api gestion_procesos procesos usuarios tools manage.py deploy/health.py
+          python tools/revisar_funciones.py
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+          python tools/validar_compose.py
+      - name: Pruebas SQLite
+        env:
+          COVERAGE_FILE: .coverage.sqlite
+        run: |
+          python -m coverage run manage.py test common procesos usuarios catalogos core_api
+          python -m coverage report
+      - name: Pruebas PostgreSQL 16 en clúster temporal
+        env:
+          COVERAGE_FILE: .coverage.pg
+        run: |
+          python -m coverage run tools/pruebas_pg.py /usr/lib/postgresql/16/bin --age-dir /usr/bin
+          python -m coverage report --fail-under=80
