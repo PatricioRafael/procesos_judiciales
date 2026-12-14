@@ -10,7 +10,7 @@ GRUPOS = {
     LECTURA: ("django_migrations", "django_content_type", "auth_permission"),
     ANEXAR: ("django_admin_log", "usuarios_registroauditoria", "procesos_historialestado",
              "procesos_versiondocumento"),
-    EDITAR: ("procesos_proceso", "auth_user", "usuarios_perfil"),
+    EDITAR: ("procesos_proceso", "auth_user", "usuarios_perfil", "usuarios_estadoacceso"),
     GESTIONAR: (
         "auth_group", "auth_group_permissions", "auth_user_groups", "auth_user_user_permissions",
         "django_session", "axes_accessfailurelog", "axes_accessattempt", "axes_accessattemptexpiration",

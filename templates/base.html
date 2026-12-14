@@ -673,6 +673,7 @@
     </nav>
 
     <div class="sidebar-footer">
+        <a href="{% url 'cambiar_clave' %}" class="d-block mb-2">Cambiar contraseña</a>
         <form method="post" action="{% url 'logout' %}">
             {% csrf_token %}
             <button type="submit" class="btn btn-link p-0 text-decoration-none w-100 text-start" style="color: var(--color-gray); display:flex; align-items:center; gap:.6rem; padding:.5rem .75rem !important; font-size:.9rem;">

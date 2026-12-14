@@ -18,7 +18,7 @@ def _clasificar(fecha_limite, hoy):
 
 
 def notificaciones(request):
-    if not request.user.is_authenticated:
+    if not request.user.is_authenticated or getattr(request, "acceso_pendiente", False):
         return {}
 
     from procesos.models import AccionFutura

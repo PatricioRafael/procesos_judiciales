@@ -5,6 +5,7 @@ from django.views.generic import RedirectView
 from usuarios import views as usuarios_views
 
 urlpatterns = [
+    path("cambiar-clave/", usuarios_views.cambiar_clave, name="cambiar_clave"),
     path("verificar/", usuarios_views.verificar_otp, name="verificar_otp"),
     path('admin/', admin.site.urls),
     path('api/', include('core_api.urls')),

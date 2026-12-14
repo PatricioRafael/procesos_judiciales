@@ -32,13 +32,23 @@ class RequestActualMiddleware:
 
 
 class ControlInstitucionalMiddleware:
-    """La sesión parcial de un administrador solo permite verificar TOTP o salir."""
+    """Validación común para HTML, Django Admin y API."""
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        from django.http import HttpResponseForbidden
+
+        if (request.resolver_match.app_name == "admin" and request.user.is_authenticated
+                and not request.user.is_superuser):
+            return HttpResponseForbidden("Administración técnica restringida.")
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        from django.conf import settings
+        from time import time
+        from django.contrib.auth import logout
+        from usuarios.acceso import requiere_otp, vencida
+        from usuarios.models import EstadoAcceso
         from django.http import HttpResponseForbidden
         from django.shortcuts import redirect
         from django.urls import reverse
@@ -48,9 +58,23 @@ class ControlInstitucionalMiddleware:
         if user.is_authenticated and request.path_info != reverse("logout"):
             if not (es_admin_juridico(user) or es_abogado(user)):
                 return HttpResponseForbidden("Perfil sin acceso.")
-            if (settings.REQUIRE_ADMIN_OTP and (user.is_staff or es_admin_juridico(user))
-                    and not user.is_verified() and request.path_info != reverse("verificar_otp")):
+            estado = EstadoAcceso.objects.filter(usuario=user).first()
+            pendiente = requiere_otp(user) and not user.is_verified()
+            edad = int(time()) - request.session.get("inicio_acceso", 0)
+            if (not estado or str(estado.revision) != request.session.get("revision_acceso")
+                    or vencida(estado) or (pendiente and not 0 <= edad < 300)):
+                logout(request)
+                if request.path_info.startswith("/api/"):
+                    return HttpResponseForbidden("Sesión vencida.")
+                return redirect("login")
+            request.acceso_pendiente = pendiente or bool(estado.clave_temporal_hasta)
+            if pendiente and request.path_info != reverse("verificar_otp"):
                 if request.path_info.startswith("/api/"):
                     return HttpResponseForbidden("Segundo factor requerido.")
                 return redirect("verificar_otp")
+            if (not pendiente and estado.clave_temporal_hasta
+                    and request.path_info != reverse("cambiar_clave")):
+                if request.path_info.startswith("/api/"):
+                    return HttpResponseForbidden("Cambio de contraseña requerido.")
+                return redirect("cambiar_clave")
         return self.get_response(request)

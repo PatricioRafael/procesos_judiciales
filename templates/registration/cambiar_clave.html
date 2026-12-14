@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cambiar contraseña</title></head>
+<body><main style="max-width:36rem;margin:3rem auto;padding:1rem;font:1rem/1.5 system-ui">
+<h1>Cambiar contraseña</h1>
+{% if temporal %}<p>Su contraseña es temporal. Cámbiela para acceder al sistema.</p>{% endif %}
+<p>Al guardar se cerrarán todas sus sesiones. Inicie sesión con la nueva contraseña.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button>Guardar contraseña</button></form>
+{% if not temporal %}<a href="{% url 'procesos:dashboard' %}">Volver al panel</a>{% endif %}
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Cerrar sesión</button></form>
+</main></body></html>

@@ -1,4 +1,5 @@
 from django import forms
+from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.models import User
 
@@ -11,7 +12,8 @@ class UsuarioCreateForm(BootstrapFormMixin, forms.Form):
     first_name = forms.CharField(label="Nombres", max_length=150)
     last_name = forms.CharField(label="Apellidos", max_length=150)
     email = forms.EmailField(label="Correo electrónico", required=False)
-    password = forms.CharField(label="Contraseña", widget=forms.PasswordInput, strip=False)
+    password = forms.CharField(label="Contraseña temporal", widget=forms.PasswordInput, strip=False,
+                               help_text="Vence en 24 horas. Entréguela por un canal privado.")
     rol = forms.ChoiceField(label="Rol", choices=Perfil.Rol.choices)
 
     def clean_username(self):
@@ -71,3 +73,21 @@ class ResetearPasswordForm(BootstrapFormMixin, forms.Form):
         password = self.cleaned_data["password"]
         validate_password(password, self.user_instance)
         return password
+
+
+class IngresoInstitucional(AuthenticationForm):
+    def confirm_login_allowed(self, user):
+        from .acceso import vencida
+        from .models import EstadoAcceso, es_abogado, es_admin_juridico
+
+        estado = EstadoAcceso.objects.filter(usuario=user).first()
+        if not (es_abogado(user) or es_admin_juridico(user)) or (estado and vencida(estado)):
+            raise self.get_invalid_login_error()
+
+
+class CambioClaveForm(PasswordChangeForm):
+    def clean_new_password1(self):
+        clave = self.cleaned_data["new_password1"]
+        if self.user.check_password(clave):
+            raise forms.ValidationError("Elija una contraseña distinta de la actual.")
+        return clave
