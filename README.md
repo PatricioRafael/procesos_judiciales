@@ -4,6 +4,10 @@ Sistema en Django para que la Gobernación Autónoma Departamental de Potosí ad
 procesos judiciales: expedientes, historial de actuaciones, acciones futuras, documentos
 adjuntos y un calendario de audiencias/vencimientos.
 
+> **Fase 1 de seguridad**. Consulte [los cambios y requisitos](docs/FASE_1.md)
+> y [las pruebas](docs/RESULTADOS_FASE_1.md) antes de actualizar. No ejecute Compose
+> sobre volúmenes existentes sin preparar roles, migraciones y respaldos.
+
 ## Requisitos
 
 - Python 3.12+ (probado con 3.14)
@@ -24,7 +28,9 @@ pip install -r requirements.txt
 ```
 
 Copia `.env.example` a `.env` y completa los valores (ver la sección de abajo). Como mínimo,
-para desarrollo local necesitas `SECRET_KEY` y los datos de tu base de datos PostgreSQL local.
+para desarrollo local necesitas una clave aleatoria exclusiva, `DEBUG=True` y credenciales
+de un rol PostgreSQL de desarrollo con acceso a una base vacía propia. Conserva cualquier
+`.env` existente. Los comandos de copia solo corresponden a una instalación nueva.
 
 ```bash
 copy .env.example .env         # en Windows
@@ -78,9 +84,9 @@ Todas están documentadas con un ejemplo en [`.env.example`](.env.example). El `
 python manage.py test
 ```
 
-Son pruebas de humo (no cubren cada caso posible): verifican que crear un proceso, cambiar su
-estado, exportar a Excel/PDF y los permisos por rol siguen funcionando. Usan una base de datos
-de prueba separada (`test_<DB_NAME>`) que Django crea y destruye solo — no tocan tus datos reales.
+Sin un módulo de configuración impuesto por el entorno, el comando utiliza SQLite en
+memoria y archivos temporales. La prueba de concurrencia requiere PostgreSQL. El
+[procedimiento de integración](docs/RESULTADOS_FASE_1.md) usa un clúster desechable.
 
 ## Logs
 
@@ -88,17 +94,9 @@ En producción (`DEBUG=False`), los errores y advertencias quedan en `logs/djang
 (se crea solo, no hace falta crearlo a mano) además de mostrarse en consola. Si configuraste
 `ADMIN_EMAIL`, también llega un correo por cada error 500.
 
-## Despliegue en un VPS
+## Despliegue institucional
 
-1. `DEBUG=False` y `ALLOWED_HOSTS` con tu dominio/IP real en el `.env` del servidor.
-2. `python manage.py collectstatic` — junta los archivos estáticos (CSS/JS/imágenes) para que
-   Whitenoise los sirva.
-3. `python manage.py migrate`.
-4. Servir con un servidor WSGI real (no `runserver`, que es solo para desarrollo), por ejemplo:
-   ```bash
-   gunicorn gestion_procesos.wsgi:application --bind 0.0.0.0:8000
-   ```
-   normalmente detrás de Nginx como proxy inverso.
-5. Los documentos subidos (`media/`) y `logs/` quedan en el disco del servidor — al ser un VPS
-   con disco persistente, sobreviven a reinicios, pero conviene incluirlos en tu rutina de
-   respaldo de la base de datos.
+Siga el [procedimiento de ensayo](docs/FASE_1.md#despliegue-de-ensayo).
+La validación de la infraestructura completa sigue pendiente. Las altas de autenticadores
+administrativos requieren una terminal privada. Consulte los expedientes y documentos
+únicamente por las vistas autorizadas.

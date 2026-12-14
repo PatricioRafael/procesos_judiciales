@@ -1,27 +1,13 @@
 FROM python:3.12-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    DEBIAN_FRONTEND=noninteractive
-
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libpq-dev \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt /app/
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
-
-COPY . /app/
-
-RUN mkdir -p /app/staticfiles /app/media /app/logs && \
-    chmod +x /app/entrypoint.sh
-
+COPY requirements.txt .
+RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt && pip check
+COPY . .
+RUN groupadd --gid 10001 judicial && useradd --uid 10001 --gid judicial --no-create-home judicial \
+    && install -d -o judicial -g judicial -m 0750 /app/staticfiles /app/media /app/logs \
+    && chmod 755 /app/entrypoint.sh
+USER 10001:10001
 EXPOSE 8000
-
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["gunicorn", "gestion_procesos.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "120"]

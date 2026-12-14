@@ -1,4 +1,5 @@
 from django import forms
+from usuarios.models import es_admin_juridico
 
 
 def aplicar_clases_bootstrap(form):
@@ -23,9 +24,7 @@ class BootstrapFormMixin:
 class JuridicoAdminPermissionMixin:
 
     def has_module_permission(self, request):
-        return request.user.is_superuser or (
-            hasattr(request.user, "perfil") and request.user.perfil.es_admin_juridico
-        )
+        return es_admin_juridico(request.user)
 
     def has_view_permission(self, request, obj=None):
         return self.has_module_permission(request)

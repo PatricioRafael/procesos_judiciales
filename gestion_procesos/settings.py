@@ -10,7 +10,9 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+from datetime import timedelta
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from decouple import config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -26,7 +28,7 @@ SECRET_KEY = config('SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DEBUG', default=False, cast=bool)
 
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='').split(',')
+ALLOWED_HOSTS = [host.strip() for host in config('ALLOWED_HOSTS', default='').split(',')]
 
 
 # Application definition
@@ -38,6 +40,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'axes',
+    'django_otp',
+    'django_otp.plugins.otp_totp',
     'rest_framework',
     'django_filters',
     'common',
@@ -62,7 +67,24 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 25,
 }
 
+AUTHENTICATION_BACKENDS = [
+    "axes.backends.AxesStandaloneBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+AXES_LOCKOUT_PARAMETERS = ["username", "ip_address"]
+AXES_CLIENT_IP_CALLABLE = "usuarios.middleware.get_client_ip"
+TRUST_TLS_PROXY = False
+AXES_FAILURE_LIMIT = 5
+AXES_COOLOFF_TIME = timedelta(minutes=15)
+AXES_RESET_ON_SUCCESS = True
+AXES_VERBOSE = False
+AXES_SENSITIVE_PARAMETERS = ["username", "password", "csrfmiddlewaretoken", "token", "ip_address"]
+REQUIRE_ADMIN_OTP = not DEBUG
+REQUIRE_ANTIVIRUS = not DEBUG
+CLAMAV_HOST = config("CLAMAV_HOST", default="")
+
 MIDDLEWARE = [
+    "axes.middleware.AxesMiddleware",
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -71,7 +93,9 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'django_otp.middleware.OTPMiddleware',
     'usuarios.middleware.RequestActualMiddleware',
+    'usuarios.middleware.ControlInstitucionalMiddleware',
 ]
 
 ROOT_URLCONF = 'gestion_procesos.urls'
@@ -119,6 +143,7 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 12},
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
@@ -160,6 +185,17 @@ LOGOUT_REDIRECT_URL = 'login'
 # Estas protecciones solo se activan cuando DEBUG=False (es decir, en el
 # servidor real). En tu máquina de desarrollo (DEBUG=True) no molestan.
 if not DEBUG:
+    if len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith("django-insecure-"):
+        raise ImproperlyConfigured("Se requiere una clave secreta de producción independiente y robusta.")
+    db = DATABASES["default"]
+    if (not db["USER"] or db["USER"].lower() == "postgres" or len(db["PASSWORD"]) < 20
+            or len(set(db["PASSWORD"])) < 8 or db["PASSWORD"] == SECRET_KEY):
+        raise ImproperlyConfigured("Se requiere un rol PostgreSQL dedicado y una contraseña robusta.")
+    if not all(ALLOWED_HOSTS) or "*" in ALLOWED_HOSTS:
+        raise ImproperlyConfigured("Defina los dominios institucionales autorizados.")
+    TRUST_TLS_PROXY = config("TRUST_TLS_PROXY", default=False, cast=bool)
+    if TRUST_TLS_PROXY:
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True

@@ -32,7 +32,7 @@ class Perfil(models.Model):
         return self.rol == self.Rol.ABOGADO
 
 def es_admin_juridico(user):
-    if not user.is_authenticated:
+    if not user.is_authenticated or not user.is_active:
         return False
     if user.is_superuser:
         return True
@@ -40,7 +40,7 @@ def es_admin_juridico(user):
 
 
 def es_abogado(user):
-    if not user.is_authenticated:
+    if not user.is_authenticated or not user.is_active:
         return False
     return hasattr(user, "perfil") and user.perfil.rol == Perfil.Rol.ABOGADO and user.perfil.activo
 

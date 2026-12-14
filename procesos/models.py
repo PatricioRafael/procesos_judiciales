@@ -37,6 +37,9 @@ class Proceso(models.Model):
         verbose_name_plural = "Procesos"
         ordering = ["-creado_en"]
         indexes = [models.Index(fields=["categoria", "estado_actual"])]
+        constraints = [
+            models.UniqueConstraint(fields=["categoria", "nro_correlativo"], name="proceso_correlativo_categoria")
+        ]
 
     def __str__(self):
         return f"[{self.categoria.nombre} #{self.nro_correlativo}] {self.nurej or 's/n'}"
@@ -194,6 +197,17 @@ class DocumentoProceso(models.Model):
             bytes_val /= 1024.0
         return f"{bytes_val:.1f} TB"
     
+class VersionDocumento(models.Model):
+    """Resguardo privado de versiones retiradas. El archivo físico es inmutable."""
+    proceso = models.ForeignKey(Proceso, on_delete=models.PROTECT)
+    documento_id = models.BigIntegerField()
+    metadatos = models.JSONField()
+    archivo = models.CharField(max_length=500)
+    motivo = models.CharField(max_length=20)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    fecha = models.DateTimeField(auto_now_add=True)
+
+
 class Evento(models.Model):
 
     class Tipo(models.TextChoices):

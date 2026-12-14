@@ -1,53 +1,127 @@
+x-django: &django
+  DEBUG: "False"
+  SECRET_KEY: ${SECRET_KEY:?Defina SECRET_KEY}
+  ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Defina ALLOWED_HOSTS}
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: ${DB_NAME:?Defina DB_NAME}
+
 services:
   db:
     image: postgres:16-alpine
-    container_name: judicial_db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME:-gestion_procesos}
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:?}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?}
+      APP_PASSWORD: ${DB_PASSWORD:?}
+      MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+      - ./deploy/roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-gestion_procesos}"]
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U postgres -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
-      retries: 5
-    networks:
-      - judicial_network
+      retries: 20
+    networks: [datos]
 
-  web:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: judicial_web
-    restart: unless-stopped
+  migrate:
+    build: .
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+    environment:
+      <<: *django
+      DB_USER: judicial_migrador
+      DB_PASSWORD: ${MIGRATION_PASSWORD:?}
     depends_on:
       db:
         condition: service_healthy
-    env_file:
-      - .env
+    networks: [datos]
+
+  antivirus:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    volumes:
+      - firmas:/var/lib/clamav
+    networks: [analisis]
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      antivirus:
+        condition: service_started
     environment:
-      - DB_HOST=db
-      - DB_PORT=5432
+      <<: *django
+      DB_USER: judicial_app
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      CLAMAV_HOST: antivirus
+      TRUST_TLS_PROXY: "True"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
     volumes:
       - ./media:/app/media
       - ./logs:/app/logs
       - static_data:/app/staticfiles
-    ports:
-      - "8000:8000"
-    networks:
-      - judicial_network
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "deploy/health.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    networks: [datos, frontal, analisis]
+
+  proxy:
+    image: nginx:1.30-alpine
+    restart: unless-stopped
+    ports: ["443:443"]
+    depends_on:
+      web:
+        condition: service_healthy
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERT_DIR:?}:/etc/nginx/tls:ro
+    networks: [frontal]
+
+  backup:
+    build: ./deploy/backup
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGDATABASE: ${DB_NAME:?}
+      PGUSER: judicial_respaldo
+      PGPASSWORD: ${BACKUP_PASSWORD:?}
+      BACKUP_RECIPIENT: ${BACKUP_RECIPIENT:?}
+    volumes:
+      - ./media:/media:ro
+      - ${BACKUP_DIR:?}:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name '*.ok' -mmin -1500 | grep -q ."]
+      interval: 15m
+      retries: 2
+    networks: [datos]
 
 volumes:
   postgres_data:
-    driver: local
   static_data:
-    driver: local
+  firmas:
 
 networks:
-  judicial_network:
-    driver: bridge
+  datos:
+    internal: true
+  frontal:
+  analisis:

@@ -35,7 +35,7 @@ def registrar_logout(sender, request, user, **kwargs):
 def registrar_login_fallido(sender, credentials, request=None, **kwargs):
     request = request or get_current_request()
     RegistroAuditoria.objects.create(
-        usuario=None, usuario_texto=credentials.get("username", "desconocido"),
+        usuario=None, usuario_texto=str(credentials.get("username") or "desconocido")[:150],
         accion="Acceso fallido", modulo="Login Global",
         ip_address=get_client_ip(request), estado=RegistroAuditoria.Estado.FALLO,
     )

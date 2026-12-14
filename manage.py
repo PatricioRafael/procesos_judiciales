@@ -6,7 +6,8 @@ import sys
 
 def main():
     """Run administrative tasks."""
-    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'gestion_procesos.settings')
+    modulo = "gestion_procesos.test_settings" if sys.argv[1:2] == ["test"] else "gestion_procesos.settings"
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", modulo)
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:

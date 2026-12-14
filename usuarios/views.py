@@ -1,4 +1,7 @@
 from django.contrib import messages
+from django.db import transaction
+from django.views.decorators.debug import sensitive_post_parameters
+from django.utils.decorators import method_decorator
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.auth.models import User
@@ -53,10 +56,12 @@ class UsuarioListView(SoloAdministradorMixin, View):
         return render(request, "usuarios/lista.html", contexto)
 
 
+@method_decorator(sensitive_post_parameters("password"), name="dispatch")
 class UsuarioCreateView(SoloAdministradorMixin, View):
     def get(self, request):
         return render(request, "usuarios/formulario.html", {"form": UsuarioCreateForm(), "modo": "crear"})
 
+    @transaction.atomic
     def post(self, request):
         form = UsuarioCreateForm(request.POST)
         if form.is_valid():
@@ -91,6 +96,7 @@ class UsuarioUpdateView(SoloAdministradorMixin, View):
         )
         return render(request, "usuarios/formulario.html", {"form": form, "modo": "editar", "usuario_editado": user})
 
+    @transaction.atomic
     def post(self, request, pk):
         user = get_object_or_404(User, pk=pk)
         form = UsuarioUpdateForm(request.POST, user_instance=user)
@@ -129,14 +135,16 @@ class UsuarioUpdateView(SoloAdministradorMixin, View):
         return render(request, "usuarios/formulario.html", {"form": form, "modo": "editar", "usuario_editado": user})
 
 
+@method_decorator(sensitive_post_parameters("password"), name="dispatch")
 class ResetearPasswordView(SoloAdministradorMixin, View):
     def get(self, request, pk):
         user = get_object_or_404(User, pk=pk)
         return render(request, "usuarios/resetear_password.html", {"form": ResetearPasswordForm(), "usuario_editado": user})
 
+    @transaction.atomic
     def post(self, request, pk):
         user = get_object_or_404(User, pk=pk)
-        form = ResetearPasswordForm(request.POST)
+        form = ResetearPasswordForm(request.POST, user_instance=user)
         if form.is_valid():
             user.set_password(form.cleaned_data["password"])
             user.save()
@@ -146,6 +154,7 @@ class ResetearPasswordView(SoloAdministradorMixin, View):
 
 
 class ToggleActivoView(SoloAdministradorMixin, View):
+    @transaction.atomic
     def post(self, request, pk):
         user = get_object_or_404(User, pk=pk)
         if user == request.user:
@@ -217,3 +226,26 @@ class LoginPersonalizadoView(LoginView):
         else:
             self.request.session.set_expiry(0)
         return super().form_valid(form)
+
+
+@login_required
+@sensitive_post_parameters("token")
+def verificar_otp(request):
+    from django_otp import login, verify_token
+    from django_otp.plugins.otp_totp.models import TOTPDevice
+    from usuarios.auditoria import registrar
+
+    dispositivo = TOTPDevice.objects.filter(user=request.user, confirmed=True).first()
+    if request.method == "POST":
+        token = request.POST.get("token", "").strip()
+        if dispositivo and len(token) == dispositivo.digits and token.isascii() and token.isdigit():
+            verificado = verify_token(request.user, dispositivo.persistent_id, token)
+            if verificado:
+                request.session.cycle_key()
+                login(request, verificado)
+                registrar("Segundo factor verificado", "Acceso")
+                return redirect("procesos:dashboard")
+        registrar("Segundo factor rechazado", "Acceso", estado=RegistroAuditoria.Estado.FALLO)
+    return render(request, "registration/otp.html", {
+        "dispositivo": bool(dispositivo), "error": request.method == "POST",
+    })

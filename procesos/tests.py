@@ -7,6 +7,17 @@ from catalogos.models import Categoria, EstadoProceso, Juzgado
 from procesos.models import DocumentoProceso, HistorialEstado, Proceso
 from usuarios.models import Perfil
 
+def pdf_prueba(texto):
+    from io import BytesIO
+    from reportlab.pdfgen.canvas import Canvas
+
+    buffer = BytesIO()
+    pdf = Canvas(buffer, invariant=True)
+    pdf.drawString(20, 100, texto)
+    pdf.save()
+    return buffer.getvalue()
+
+
 CLAVE = "clave-de-prueba-123"
 
 
@@ -104,7 +115,7 @@ class ProcesoSmokeTest(TestCase):
     def test_descargar_documento_anonimo_redirige_login(self):
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,
-            archivo=SimpleUploadedFile("prueba.pdf", b"%PDF-1.4\ntest"),
+            archivo=SimpleUploadedFile("prueba.pdf", pdf_prueba("test")),
             descripcion="prueba.pdf",
         )
         resp = self.client.get(reverse("procesos:descargar_documento", args=[doc.pk]))
@@ -116,7 +127,7 @@ class ProcesoSmokeTest(TestCase):
         self.proceso.save()
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,
-            archivo=SimpleUploadedFile("test_doc.pdf", b"%PDF-1.4\ncontenido de prueba"),
+            archivo=SimpleUploadedFile("test_doc.pdf", pdf_prueba("contenido de prueba")),
             descripcion="7012345_2026-09-04_12-00-00.pdf",
         )
         self.client.login(username="abogado_uno", password=CLAVE)
@@ -124,6 +135,7 @@ class ProcesoSmokeTest(TestCase):
         resp = self.client.get(reverse("procesos:descargar_documento", args=[doc.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertTrue(b"".join(resp.streaming_content).startswith(b"%PDF-"))
         self.assertIn("attachment", resp["Content-Disposition"])
         self.assertIn("7012345_2026-09-04_12-00-00.pdf", resp["Content-Disposition"])
 
@@ -131,7 +143,7 @@ class ProcesoSmokeTest(TestCase):
         self.proceso.nurej = "888999"
         self.proceso.save()
         self.client.login(username="abogado_uno", password=CLAVE)
-        archivo = SimpleUploadedFile("nuevo.pdf", b"%PDF-1.4\nvalido", content_type="application/pdf")
+        archivo = SimpleUploadedFile("nuevo.pdf", pdf_prueba("valido"), content_type="application/pdf")
         resp = self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [archivo]},
@@ -159,7 +171,7 @@ class ProcesoSmokeTest(TestCase):
 
     def test_adjuntar_documento_abogado_ajeno_denegado(self):
         self.client.login(username="abogado_dos", password=CLAVE)
-        archivo = SimpleUploadedFile("ajeno.pdf", b"%PDF-1.4\nvalido", content_type="application/pdf")
+        archivo = SimpleUploadedFile("ajeno.pdf", pdf_prueba("valido"), content_type="application/pdf")
         resp = self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [archivo]},
@@ -174,7 +186,7 @@ class ProcesoSmokeTest(TestCase):
         for i in range(4):
             DocumentoProceso.objects.create(
                 proceso=self.proceso,
-                archivo=SimpleUploadedFile(f"doc_{i}.pdf", b"%PDF-1.4\nvalido"),
+                archivo=SimpleUploadedFile(f"doc_{i}.pdf", pdf_prueba("valido")),
                 descripcion=f"doc_{i}.pdf",
                 nombre_original=f"doc_{i}.pdf",
                 nombre_documento=f"doc_{i}",
@@ -183,8 +195,8 @@ class ProcesoSmokeTest(TestCase):
         self.assertEqual(self.proceso.documentos.count(), 4)
 
         archivos = [
-            SimpleUploadedFile("extra_1.pdf", b"%PDF-1.4\nextra1", content_type="application/pdf"),
-            SimpleUploadedFile("extra_2.pdf", b"%PDF-1.4\nextra2", content_type="application/pdf"),
+            SimpleUploadedFile("extra_1.pdf", pdf_prueba("extra1"), content_type="application/pdf"),
+            SimpleUploadedFile("extra_2.pdf", pdf_prueba("extra2"), content_type="application/pdf"),
         ]
         resp = self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
@@ -196,7 +208,7 @@ class ProcesoSmokeTest(TestCase):
     def test_crear_proceso_con_mas_de_5_archivos_rechazado(self):
         self.client.login(username="admin_juridico", password=CLAVE)
         archivos = [
-            SimpleUploadedFile(f"arch_{i}.pdf", f"%PDF-1.4\nvalido_{i}".encode(), content_type="application/pdf")
+            SimpleUploadedFile(f"arch_{i}.pdf", pdf_prueba(f"valido_{i}"), content_type="application/pdf")
             for i in range(6)
         ]
         resp = self.client.post(reverse("procesos:crear"), {
@@ -216,13 +228,13 @@ class ProcesoSmokeTest(TestCase):
         self.proceso.save()
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,
-            archivo=SimpleUploadedFile("viejo.pdf", b"%PDF-1.4\nviejo"),
+            archivo=SimpleUploadedFile("viejo.pdf", pdf_prueba("viejo")),
             descripcion="viejo.pdf",
             nombre_original="viejo.pdf",
             nombre_documento="viejo",
             hash_sha256="hash_antiguo_reemplazo",
         )
-        nuevo_archivo = SimpleUploadedFile("nuevo_reemplazo.pdf", b"%PDF-1.4\nnuevo", content_type="application/pdf")
+        nuevo_archivo = SimpleUploadedFile("nuevo_reemplazo.pdf", pdf_prueba("nuevo"), content_type="application/pdf")
         resp = self.client.post(
             reverse("procesos:reemplazar_documento", args=[doc.pk]),
             {"nuevo_documento": nuevo_archivo},
@@ -237,7 +249,7 @@ class ProcesoSmokeTest(TestCase):
         self.client.login(username="abogado_uno", password=CLAVE)
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,
-            archivo=SimpleUploadedFile("original.pdf", b"%PDF-1.4\noriginal"),
+            archivo=SimpleUploadedFile("original.pdf", pdf_prueba("original")),
             descripcion="original.pdf",
             nombre_original="original.pdf",
             hash_sha256="hash_orig_invalido",
@@ -255,12 +267,12 @@ class ProcesoSmokeTest(TestCase):
         self.client.login(username="abogado_dos", password=CLAVE)
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,
-            archivo=SimpleUploadedFile("original.pdf", b"%PDF-1.4\noriginal"),
+            archivo=SimpleUploadedFile("original.pdf", pdf_prueba("original")),
             descripcion="original.pdf",
             nombre_original="original.pdf",
             hash_sha256="hash_orig_ajeno",
         )
-        nuevo = SimpleUploadedFile("intento.pdf", b"%PDF-1.4\nvalido", content_type="application/pdf")
+        nuevo = SimpleUploadedFile("intento.pdf", pdf_prueba("valido"), content_type="application/pdf")
         resp = self.client.post(
             reverse("procesos:reemplazar_documento", args=[doc.pk]),
             {"nuevo_documento": nuevo},
@@ -273,7 +285,7 @@ class ProcesoSmokeTest(TestCase):
         self.client.login(username="abogado_uno", password=CLAVE)
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,
-            archivo=SimpleUploadedFile("a_eliminar.pdf", b"%PDF-1.4\ncontenido"),
+            archivo=SimpleUploadedFile("a_eliminar.pdf", pdf_prueba("contenido")),
             descripcion="a_eliminar.pdf",
             hash_sha256="hash_a_eliminar",
         )
@@ -285,7 +297,7 @@ class ProcesoSmokeTest(TestCase):
         self.client.login(username="abogado_dos", password=CLAVE)
         doc = DocumentoProceso.objects.create(
             proceso=self.proceso,
-            archivo=SimpleUploadedFile("protegido.pdf", b"%PDF-1.4\ncontenido"),
+            archivo=SimpleUploadedFile("protegido.pdf", pdf_prueba("contenido")),
             descripcion="protegido.pdf",
             hash_sha256="hash_protegido",
         )
@@ -297,8 +309,8 @@ class ProcesoSmokeTest(TestCase):
         self.proceso.nurej = "555444"
         self.proceso.save()
         self.client.login(username="abogado_uno", password=CLAVE)
-        arch1 = SimpleUploadedFile("f1.pdf", b"%PDF-1.4\nf1_contenido_distinto_1", content_type="application/pdf")
-        arch2 = SimpleUploadedFile("f2.pdf", b"%PDF-1.4\nf2_contenido_distinto_2", content_type="application/pdf")
+        arch1 = SimpleUploadedFile("f1.pdf", pdf_prueba("f1_contenido_distinto_1"), content_type="application/pdf")
+        arch2 = SimpleUploadedFile("f2.pdf", pdf_prueba("f2_contenido_distinto_2"), content_type="application/pdf")
         resp = self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [arch1, arch2]},
@@ -315,7 +327,7 @@ class ProcesoSmokeTest(TestCase):
         self.proceso.nurej = "111222"
         self.proceso.save()
         self.client.login(username="abogado_uno", password=CLAVE)
-        arch1 = SimpleUploadedFile("doc1.pdf", b"%PDF-1.4\nd1_contenido_uno", content_type="application/pdf")
+        arch1 = SimpleUploadedFile("doc1.pdf", pdf_prueba("d1_contenido_uno"), content_type="application/pdf")
         self.client.post(reverse("procesos:adjuntar_documento", args=[self.proceso.pk]), {"documentos": [arch1]})
         
         doc1 = DocumentoProceso.objects.get(proceso=self.proceso)
@@ -323,7 +335,7 @@ class ProcesoSmokeTest(TestCase):
         self.client.post(reverse("procesos:eliminar_documento", args=[doc1.pk]))
         self.assertFalse(DocumentoProceso.objects.filter(pk=doc1.pk).exists())
 
-        arch2 = SimpleUploadedFile("doc2.pdf", b"%PDF-1.4\nd2_contenido_dos", content_type="application/pdf")
+        arch2 = SimpleUploadedFile("doc2.pdf", pdf_prueba("d2_contenido_dos"), content_type="application/pdf")
         self.client.post(reverse("procesos:adjuntar_documento", args=[self.proceso.pk]), {"documentos": [arch2]})
 
         doc2 = DocumentoProceso.objects.get(proceso=self.proceso)
@@ -360,7 +372,7 @@ class PDFSubsystemDetailedTests(TestCase):
 
     def test_1_subir_pdf_valido_uuid_y_sha256(self):
         self.client.login(username="abogado_dueno", password=CLAVE)
-        contenido = b"%PDF-1.4\nContenido de prueba institucional unico 1"
+        contenido = pdf_prueba("Contenido de prueba institucional unico 1")
         archivo = SimpleUploadedFile("demanda_inicial.pdf", contenido, content_type="application/pdf")
 
         resp = self.client.post(
@@ -414,7 +426,7 @@ class PDFSubsystemDetailedTests(TestCase):
 
     def test_4_deteccion_duplicados_mismo_hash_rechazado(self):
         self.client.login(username="abogado_dueno", password=CLAVE)
-        contenido = b"%PDF-1.4\nDocumento identico para test de hash"
+        contenido = pdf_prueba("Documento identico para test de hash")
         arch1 = SimpleUploadedFile("original.pdf", contenido, content_type="application/pdf")
         
         resp1 = self.client.post(
@@ -434,13 +446,13 @@ class PDFSubsystemDetailedTests(TestCase):
 
     def test_5_permitir_mismo_nombre_contenido_distinto(self):
         self.client.login(username="abogado_dueno", password=CLAVE)
-        arch1 = SimpleUploadedFile("informe.pdf", b"%PDF-1.4\nVersion 1", content_type="application/pdf")
+        arch1 = SimpleUploadedFile("informe.pdf", pdf_prueba("Version 1"), content_type="application/pdf")
         self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [arch1]},
         )
 
-        arch2 = SimpleUploadedFile("informe.pdf", b"%PDF-1.4\nVersion 2 con datos nuevos", content_type="application/pdf")
+        arch2 = SimpleUploadedFile("informe.pdf", pdf_prueba("Version 2 con datos nuevos"), content_type="application/pdf")
         self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [arch2]},
@@ -453,7 +465,7 @@ class PDFSubsystemDetailedTests(TestCase):
 
     def test_6_renombrar_documento_solo_bd_no_fisico(self):
         self.client.login(username="abogado_dueno", password=CLAVE)
-        archivo = SimpleUploadedFile("memorial.pdf", b"%PDF-1.4\nMemorial de contestacion", content_type="application/pdf")
+        archivo = SimpleUploadedFile("memorial.pdf", pdf_prueba("Memorial de contestacion"), content_type="application/pdf")
         self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [archivo]},
@@ -475,7 +487,7 @@ class PDFSubsystemDetailedTests(TestCase):
 
     def test_7_descargar_archivo_coincide_nombre_descriptivo(self):
         self.client.login(username="abogado_dueno", password=CLAVE)
-        archivo = SimpleUploadedFile("prueba.pdf", b"%PDF-1.4\nDescarga test", content_type="application/pdf")
+        archivo = SimpleUploadedFile("prueba.pdf", pdf_prueba("Descarga test"), content_type="application/pdf")
         self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [archivo], "nombre_documento": "Sentencia Definitiva"},
@@ -485,11 +497,12 @@ class PDFSubsystemDetailedTests(TestCase):
         resp = self.client.get(reverse("procesos:descargar_documento", args=[doc.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertTrue(b"".join(resp.streaming_content).startswith(b"%PDF-"))
         self.assertIn('attachment; filename="Sentencia Definitiva.pdf"', resp["Content-Disposition"])
         self.assertEqual(resp["X-Content-Type-Options"], "nosniff")
 
     def test_8_descargar_documento_sin_permisos_o_inactivo(self):
-        archivo = SimpleUploadedFile("privado.pdf", b"%PDF-1.4\nPrivado", content_type="application/pdf")
+        archivo = SimpleUploadedFile("privado.pdf", pdf_prueba("Privado"), content_type="application/pdf")
         self.client.login(username="abogado_dueno", password=CLAVE)
         self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
@@ -509,7 +522,7 @@ class PDFSubsystemDetailedTests(TestCase):
 
     def test_9_api_endpoints_download_y_renombrar(self):
         self.client.login(username="abogado_dueno", password=CLAVE)
-        archivo = SimpleUploadedFile("api_doc.pdf", b"%PDF-1.4\nAPI test", content_type="application/pdf")
+        archivo = SimpleUploadedFile("api_doc.pdf", pdf_prueba("API test"), content_type="application/pdf")
         self.client.post(
             reverse("procesos:adjuntar_documento", args=[self.proceso.pk]),
             {"documentos": [archivo], "nombre_documento": "Documento Inicial API"},
@@ -518,6 +531,7 @@ class PDFSubsystemDetailedTests(TestCase):
 
         url_download = f"/api/documentos/{doc.pk}/download/"
         resp_api_download = self.client.get(url_download)
+        self.assertTrue(b"".join(resp_api_download.streaming_content).startswith(b"%PDF-"))
         self.assertEqual(resp_api_download.status_code, 200)
         self.assertIn('attachment; filename="Documento Inicial API.pdf"', resp_api_download["Content-Disposition"])
 

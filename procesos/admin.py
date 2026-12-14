@@ -25,6 +25,14 @@ class DetalleContratoInline(admin.StackedInline):
 
 class HistorialEstadoInline(admin.TabularInline):
     model = HistorialEstado
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
     extra = 0
     fields = ("estado_anterior", "estado_nuevo", "fecha_modificacion", "observacion", "usuario")
     readonly_fields = ("usuario",)
@@ -37,6 +45,18 @@ class AccionFuturaInline(admin.TabularInline):
 
 @admin.register(Proceso)
 class ProcesoAdmin(JuridicoAdminPermissionMixin, admin.ModelAdmin):
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("nro_correlativo", "categoria", "estado_actual") if obj else ("nro_correlativo",)
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            from procesos.services.integridad import siguiente_correlativo
+            obj.nro_correlativo = siguiente_correlativo(obj.categoria)
+        super().save_model(request, obj, form, change)
+
     list_display = (
         "nro_correlativo",
         "categoria",
@@ -54,6 +74,18 @@ class ProcesoAdmin(JuridicoAdminPermissionMixin, admin.ModelAdmin):
 
 @admin.register(DocumentoProceso)
 class DocumentoProcesoAdmin(JuridicoAdminPermissionMixin, admin.ModelAdmin):
+    # Las escrituras pasan por el servicio del expediente.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    exclude = ("archivo", "ruta_archivo", "nombre_archivo_fisico")
+
     list_display = ("proceso", "nombre_documento", "nombre_original", "estado", "subido_por", "fecha_subida")
     list_filter = ("estado",)
     search_fields = ("nombre_documento", "nombre_original", "uuid")

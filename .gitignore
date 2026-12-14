@@ -24,3 +24,12 @@ logs/
 
 .DS_Store
 Thumbs.db
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.dump
+*.age
+backups/
+certs/

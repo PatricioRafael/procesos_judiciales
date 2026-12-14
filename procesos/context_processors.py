@@ -20,14 +20,15 @@ def notificaciones(request):
     if not request.user.is_authenticated:
         return {}
 
-    from procesos.models import AccionFutura, Evento
+    from procesos.models import AccionFutura
+    from procesos.acceso import eventos_visibles, procesos_visibles
 
     hoy = date.today()
     limite = hoy + timedelta(days=DIAS_AVISO)
     items = []
 
     acciones = AccionFutura.objects.filter(
-        completada=False, fecha_limite__isnull=False, fecha_limite__lte=limite
+        proceso__in=procesos_visibles(request.user), completada=False, fecha_limite__isnull=False, fecha_limite__lte=limite
     ).select_related("proceso")
     for a in acciones:
         tipo, texto_urgencia = _clasificar(a.fecha_limite, hoy)
@@ -40,7 +41,7 @@ def notificaciones(request):
             "proceso": a.proceso,
         })
 
-    eventos = Evento.objects.filter(fecha__lte=limite, fecha__gte=hoy - timedelta(days=1)).select_related("proceso")
+    eventos = eventos_visibles(request.user).filter(fecha__lte=limite, fecha__gte=hoy - timedelta(days=1)).select_related("proceso")
     for e in eventos:
         tipo, texto_urgencia = _clasificar(e.fecha, hoy)
         items.append({

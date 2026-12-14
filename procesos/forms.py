@@ -40,11 +40,13 @@ class ProcesoForm(BootstrapFormMixin, forms.Form):
         super().__init__(*args, **kwargs)
         from django.contrib.auth.models import User
         self.fields["profesional_a_cargo"].queryset = User.objects.filter(
-            perfil__rol__in=["ABOGADO", "ADMIN"], is_active=True
+            perfil__rol__in=["ABOGADO", "ADMIN"], perfil__activo=True, is_active=True
         ).order_by("first_name", "last_name")
 
         if usuario_actual and hasattr(usuario_actual, "perfil") and usuario_actual.perfil.rol == "ABOGADO":
             self.fields["profesional_a_cargo"].initial = usuario_actual.id
+            if not usuario_actual.is_superuser:
+                self.fields["profesional_a_cargo"].queryset = User.objects.filter(pk=usuario_actual.pk)
 
         from datetime import date
         self.fields["fecha_registro"].widget.attrs["max"] = date.today().isoformat()

@@ -1,16 +1,18 @@
-import uuid
-from django.conf import settings
+from django.db import transaction
+from django.db.models import Q, Prefetch
+from procesos.acceso import procesos_visibles, eventos_visibles, partes_visibles
+from procesos.services.integridad import siguiente_correlativo, registrar_cambio
+from usuarios.auditoria import registrar
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect
-from django.utils import timezone
 from django.views.generic import CreateView, DetailView, FormView, ListView, TemplateView, UpdateView, View
 from django.db.models import Count
 
-from catalogos.models import Categoria, EstadoProceso, Juzgado, Parte, TipoProceso
+from catalogos.models import Categoria, EstadoProceso, Juzgado, TipoProceso
 from catalogos.utils import obtener_o_crear_juzgado, obtener_o_crear_parte, obtener_o_crear_tipo_proceso
 from common.mixins import aplicar_clases_bootstrap
 from procesos.forms import AccionFuturaForm, EventoForm, HistorialEstadoForm, ProcesoForm
@@ -36,7 +38,7 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["partes_existentes"] = Parte.objects.order_by("nombre").values_list("nombre", flat=True).distinct()
+        ctx["partes_existentes"] = partes_visibles(self.request.user).order_by("nombre").values_list("nombre", flat=True).distinct()
         ctx["juzgados_existentes"] = Juzgado.objects.order_by("nombre").values_list("nombre", flat=True)
         ctx["tipos_existentes"] = TipoProceso.objects.order_by("nombre").values_list("nombre", flat=True).distinct()
         return ctx
@@ -52,7 +54,18 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
             form.full_clean()
             messages.error(request, error)
             return self.render_to_response(self.get_context_data(form=form))
-        return super().post(request, *args, **kwargs)
+        self.archivos_nuevos = []
+        try:
+            return super().post(request, *args, **kwargs)
+        except Exception as exc:
+            # form_valid ya revirtió la transacción. El almacenamiento no participa en ella.
+            for nombre in self.archivos_nuevos:
+                if not DocumentoProceso.objects.filter(archivo=nombre).exists():
+                    PDFService.limpiar_fallido(nombre)
+            if not isinstance(exc, (PDFValidationError, PDFDuplicateError, OSError)):
+                raise
+            messages.error(request, "No fue posible guardar los adjuntos. No se registró el proceso.")
+            return self.render_to_response(self.get_context_data(form=self.get_form()))
 
     def _validar_documentos(self, archivos):
         if len(archivos) > self.MAX_ARCHIVOS:
@@ -64,14 +77,14 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
                 return f"'{archivo.name}': {e.message}"
         return None
 
+    @transaction.atomic
     def form_valid(self, form):
         datos = form.cleaned_data
         user = self.request.user
 
         juzgado = obtener_o_crear_juzgado(datos["juzgado"])
 
-        ultimo = Proceso.objects.filter(categoria=datos["categoria"]).count()
-        siguiente_nro = str(ultimo + 1)
+        siguiente_nro = siguiente_correlativo(datos["categoria"])
 
         profesional_elegido = datos.get("profesional_a_cargo")
         abogado_final = profesional_elegido if profesional_elegido else (user if es_abogado(user) else None)
@@ -116,25 +129,15 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
 
         archivos = self.request.FILES.getlist("documentos")
         for archivo in archivos:
-            try:
-                PDFService.procesar_y_guardar_pdf(
-                    archivo=archivo,
-                    proceso=proceso,
-                    usuario=user,
-                    permitir_duplicado=False,
-                )
-            except (PDFValidationError, PDFDuplicateError) as e:
-                messages.warning(self.request, f"Aviso sobre '{archivo.name}': {e.message}")
-            except Exception:
-                messages.error(self.request, f"Error al procesar '{archivo.name}': no se pudo guardar el archivo.")
-
+            doc = PDFService.procesar_y_guardar_pdf(archivo=archivo, proceso=proceso, usuario=user)
+            self.archivos_nuevos.append(doc.archivo.name)
 
         messages.success(self.request, f"Proceso Nº {proceso.nro_correlativo} registrado correctamente.")
         return redirect(proceso.get_absolute_url())
 
 
 def _filtrar_procesos(request):
-    qs = Proceso.objects.select_related(
+    qs = procesos_visibles(request.user).select_related(
         "categoria", "juzgado", "estado_actual", "abogado_responsable"
     ).order_by("-actualizado_en")
 
@@ -182,9 +185,9 @@ class ProcesoDetailView(LoginRequiredMixin, DetailView):
     context_object_name = "proceso"
 
     def get_queryset(self):
-        return Proceso.objects.select_related(
+        return procesos_visibles(self.request.user).select_related(
             "categoria", "tipo_proceso", "juzgado", "estado_actual", "abogado_responsable"
-        ).prefetch_related("partes__parte", "historial__estado_nuevo", "acciones_futuras", "documentos")
+        ).prefetch_related("partes__parte", "historial__estado_nuevo", "acciones_futuras", Prefetch("documentos", queryset=DocumentoProceso.objects.filter(estado="activo")))
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -297,9 +300,17 @@ class ProcesoUpdateView(LoginRequiredMixin, PuedeEditarProcesoMixin, UpdateView)
         aplicar_clases_bootstrap(form)
         return form
 
+    @transaction.atomic
     def form_valid(self, form):
+        previo = get_object_or_404(procesos_visibles(self.request.user).select_for_update(), pk=self.object.pk)
+        anterior = previo.estado_actual
+        for campo in self.fields:
+            setattr(previo, campo, form.cleaned_data[campo])
+        form.instance = previo
+        response = super().form_valid(form)
+        registrar_cambio(self.object, anterior, self.request.user)
         messages.success(self.request, "Proceso actualizado correctamente.")
-        return super().form_valid(form)
+        return response
 
 
 class AgregarHistorialView(LoginRequiredMixin, PuedeEditarProcesoMixin, CreateView):
@@ -315,8 +326,9 @@ class AgregarHistorialView(LoginRequiredMixin, PuedeEditarProcesoMixin, CreateVi
         ctx["proceso"] = self.get_object()
         return ctx
 
+    @transaction.atomic
     def form_valid(self, form):
-        proceso = self.get_object()
+        proceso = get_object_or_404(procesos_visibles(self.request.user).select_for_update(), pk=self.kwargs["pk"])
         historial = form.save(commit=False)
         historial.proceso = proceso
         historial.usuario = self.request.user
@@ -336,6 +348,14 @@ class AgregarAccionFuturaView(LoginRequiredMixin, PuedeEditarProcesoMixin, Creat
     def get_object(self):
         return get_object_or_404(Proceso, pk=self.kwargs["pk"])
 
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        usuarios = form.fields["responsable"].queryset.filter(is_active=True, perfil__activo=True)
+        if not es_admin_juridico(self.request.user):
+            usuarios = usuarios.filter(pk=self.request.user.pk)
+        form.fields["responsable"].queryset = usuarios
+        return form
+
     def get_initial(self):
         initial = super().get_initial()
         proceso = self.get_object()
@@ -348,10 +368,13 @@ class AgregarAccionFuturaView(LoginRequiredMixin, PuedeEditarProcesoMixin, Creat
         ctx["proceso"] = self.get_object()
         return ctx
 
+    @transaction.atomic
     def form_valid(self, form):
-        proceso = self.get_object()
+        proceso = get_object_or_404(procesos_visibles(self.request.user).select_for_update(), pk=self.kwargs["pk"])
         accion = form.save(commit=False)
         accion.proceso = proceso
+        if not es_admin_juridico(self.request.user):
+            accion.responsable = self.request.user
         accion.save()
         messages.success(self.request, "Acción futura registrada.")
         return redirect(proceso.get_absolute_url())
@@ -362,7 +385,7 @@ class ProcesoDashboardView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        todos = Proceso.objects.all()
+        todos = procesos_visibles(self.request.user)
         total = todos.count() or 1
 
         ctx["total_procesos"] = todos.count()
@@ -371,14 +394,14 @@ class ProcesoDashboardView(LoginRequiredMixin, TemplateView):
         ctx["procesos_concluidos"] = todos.filter(estado_actual__es_final=True).count()
 
         from procesos.models import AccionFutura
-        ctx["tareas_pendientes"] = AccionFutura.objects.filter(completada=False).count()
+        ctx["tareas_pendientes"] = AccionFutura.objects.filter(proceso__in=todos, completada=False).count()
 
         PALETA = [
             "#8b0000", "#c5a059", "#1c1917", "#a8a29e", "#1f9d55",
             "#b45309", "#6b21a8", "#0e7490", "#be123c", "#4d7c0f",
         ]
         estados_con_total = (
-            EstadoProceso.objects.annotate(total_procesos=Count("procesos"))
+            EstadoProceso.objects.annotate(total_procesos=Count("procesos", filter=Q(procesos__in=todos)))
             .filter(total_procesos__gt=0)
             .order_by("-total_procesos")
         )
@@ -404,7 +427,7 @@ class ProcesoDashboardView(LoginRequiredMixin, TemplateView):
         ) or "var(--color-border) 0% 100%"
 
         categorias_con_total = (
-            Categoria.objects.annotate(total_procesos=Count("procesos")).order_by("-total_procesos")
+            Categoria.objects.annotate(total_procesos=Count("procesos", filter=Q(procesos__in=todos))).order_by("-total_procesos")
         )
         maximo = max((c.total_procesos for c in categorias_con_total), default=1) or 1
         for c in categorias_con_total:
@@ -412,11 +435,11 @@ class ProcesoDashboardView(LoginRequiredMixin, TemplateView):
         ctx["categorias_con_total"] = categorias_con_total
 
         ctx["ultimos_procesos"] = (
-            Proceso.objects.select_related("categoria", "estado_actual", "juzgado")
+            todos.select_related("categoria", "estado_actual", "juzgado")
             .order_by("-creado_en")[:5]
         )
         ctx["proximas_acciones"] = (
-            AccionFutura.objects.filter(completada=False)
+            AccionFutura.objects.filter(proceso__in=todos, completada=False)
             .select_related("proceso")
             .order_by("fecha_limite")[:5]
         )
@@ -436,7 +459,7 @@ class CalendarioView(LoginRequiredMixin, TemplateView):
         anio = int(self.request.GET.get("anio", hoy.year))
         mes = int(self.request.GET.get("mes", hoy.month))
 
-        eventos_mes = Evento.objects.filter(fecha__year=anio, fecha__month=mes).select_related("proceso")
+        eventos_mes = eventos_visibles(self.request.user).filter(fecha__year=anio, fecha__month=mes).select_related("proceso")
         eventos_por_dia = {}
         for ev in eventos_mes:
             eventos_por_dia.setdefault(ev.fecha.day, []).append(ev)
@@ -461,7 +484,7 @@ class CalendarioView(LoginRequiredMixin, TemplateView):
             "anio": anio, "mes": mes, "hoy": hoy,
             "mes_anterior": mes_anterior, "anio_mes_anterior": anio_mes_anterior,
             "mes_siguiente": mes_siguiente, "anio_mes_siguiente": anio_mes_siguiente,
-            "proximos_eventos": Evento.objects.filter(fecha__gte=hoy).select_related("proceso")[:5],
+            "proximos_eventos": eventos_visibles(self.request.user).filter(fecha__gte=hoy).select_related("proceso")[:5],
         })
         return ctx
 
@@ -471,8 +494,18 @@ class AgregarEventoView(LoginRequiredMixin, CreateView):
     form_class = EventoForm
     template_name = "procesos/agregar_evento.html"
 
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        form.fields["proceso"].queryset = procesos_visibles(self.request.user)
+        return form
+
+    @transaction.atomic
     def form_valid(self, form):
         evento = form.save(commit=False)
+        if evento.proceso_id:
+            evento.proceso = get_object_or_404(
+                procesos_visibles(self.request.user).select_for_update(), pk=evento.proceso_id
+            )
         evento.creado_por = self.request.user
         evento.save()
         messages.success(self.request, "Evento agregado al calendario.")
@@ -484,10 +517,11 @@ class DocumentosGlobalView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["documentos"] = DocumentoProceso.objects.select_related("proceso", "subido_por").order_by("-fecha_subida")[:50]
+        ctx["documentos"] = DocumentoProceso.objects.filter(proceso__in=procesos_visibles(self.request.user), estado="activo").select_related("proceso", "subido_por").order_by("-fecha_subida")[:50]
         return ctx
 
 
+@login_required
 def exportar_excel(request):
     import openpyxl
     from django.http import HttpResponse
@@ -516,9 +550,11 @@ def exportar_excel(request):
     response = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     response["Content-Disposition"] = 'attachment; filename="procesos.xlsx"'
     wb.save(response)
+    registrar("Exportación Excel", "Procesos", {"cantidad": len(procesos)})
     return response
 
 
+@login_required
 def exportar_pdf(request):
     from django.http import HttpResponse
     from reportlab.lib import colors
@@ -567,9 +603,11 @@ def exportar_pdf(request):
     ]))
     elementos.append(tabla)
     doc.build(elementos)
+    registrar("Exportación PDF", "Procesos", {"proceso": request.resolver_match.kwargs.get("pk")})
     return response
 
 
+@login_required
 def exportar_proceso_pdf(request, pk):
     from django.http import HttpResponse
     from reportlab.lib import colors
@@ -579,7 +617,7 @@ def exportar_proceso_pdf(request, pk):
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     proceso = get_object_or_404(
-        Proceso.objects.select_related("categoria", "juzgado", "estado_actual", "abogado_responsable")
+        procesos_visibles(request.user).select_related("categoria", "juzgado", "estado_actual", "abogado_responsable")
         .prefetch_related("partes__parte", "historial__estado_nuevo", "acciones_futuras"),
         pk=pk,
     )
@@ -644,15 +682,17 @@ def exportar_proceso_pdf(request, pk):
         elementos.append(Paragraph("Sin actuaciones registradas.", estilos["Normal"]))
 
     doc.build(elementos)
+    registrar("Exportación PDF", "Procesos", {"proceso": request.resolver_match.kwargs.get("pk")})
     return response
 
 
 class ToggleAccionFuturaView(LoginRequiredMixin, View):
+    @transaction.atomic
     def post(self, request, pk):
         from procesos.models import AccionFutura
 
-        accion = get_object_or_404(AccionFutura, pk=pk)
-        proceso = accion.proceso
+        accion = get_object_or_404(AccionFutura.objects.select_for_update(), pk=pk)
+        proceso = get_object_or_404(Proceso.objects.select_for_update(), pk=accion.proceso_id)
         user = request.user
 
         puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
@@ -667,14 +707,14 @@ class ToggleAccionFuturaView(LoginRequiredMixin, View):
 
 @login_required
 def descargar_documento(request, pk):
-    doc = get_object_or_404(DocumentoProceso, pk=pk)
+    doc = get_object_or_404(DocumentoProceso, pk=pk, estado="activo")
 
     if doc.estado != "activo":
         raise Http404("El documento solicitado no está disponible.")
 
     proceso = doc.proceso
     user = request.user
-    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
+    puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
     if not puede:
         return HttpResponseForbidden("No tienes permiso para descargar este documento.")
 
@@ -690,7 +730,7 @@ def descargar_documento(request, pk):
 
     nombre_descarga = doc.nombre_descarga
     response = FileResponse(archivo_handle, content_type="application/pdf", as_attachment=True, filename=nombre_descarga)
-    response["Content-Disposition"] = f'attachment; filename="{nombre_descarga}"'
+    registrar("Descarga", "Documentos", {"documento": doc.pk})
     response["X-Content-Type-Options"] = "nosniff"
     return response
 
@@ -755,12 +795,14 @@ def adjuntar_documento_proceso(request, pk):
 
 
 @login_required
+@transaction.atomic
 def renombrar_documento(request, pk):
-    doc = get_object_or_404(DocumentoProceso, pk=pk)
-    proceso = doc.proceso
+    doc = get_object_or_404(DocumentoProceso, pk=pk, estado="activo")
+    proceso = get_object_or_404(Proceso.objects.select_for_update(), pk=doc.proceso_id)
+    doc = get_object_or_404(DocumentoProceso.objects.select_for_update(), pk=pk, estado="activo", proceso=proceso)
     user = request.user
 
-    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
+    puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
     if not puede:
         messages.error(request, "No tienes permiso para modificar este documento.")
         return redirect(proceso.get_absolute_url())
@@ -777,7 +819,6 @@ def renombrar_documento(request, pk):
         doc.descripcion = f"{nombre_sanitizado}.pdf" if not nombre_sanitizado.lower().endswith(".pdf") else nombre_sanitizado
         doc.save(update_fields=["nombre_documento", "descripcion", "fecha_actualizacion"])
 
-        from usuarios.auditoria import registrar
         registrar("Documento renombrado", modulo="Gestión Documental", detalle={
             "proceso_id": proceso.id,
             "documento_id": doc.id,
@@ -793,11 +834,11 @@ def renombrar_documento(request, pk):
 
 @login_required
 def reemplazar_documento(request, pk):
-    doc = get_object_or_404(DocumentoProceso, pk=pk)
+    doc = get_object_or_404(DocumentoProceso, pk=pk, estado="activo")
     proceso = doc.proceso
     user = request.user
 
-    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
+    puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
     if not puede:
         messages.error(request, "No tienes permiso para modificar documentos de este proceso.")
         return redirect(proceso.get_absolute_url())
@@ -809,39 +850,7 @@ def reemplazar_documento(request, pk):
             return redirect(proceso.get_absolute_url())
 
         try:
-            PDFService.validar_archivo_pdf(nuevo_archivo)
-            hash_sha256 = PDFService.calcular_hash_sha256(nuevo_archivo)
-
-            # Eliminar archivo físico anterior si existe
-            if doc.archivo and doc.archivo.storage.exists(doc.archivo.name):
-                try:
-                    doc.archivo.delete(save=False)
-                except Exception:
-                    pass
-
-            doc_uuid = uuid.uuid4()
-            nombre_fisico = f"{doc_uuid}.pdf"
-            ahora = timezone.localtime(timezone.now()) if getattr(settings, "USE_TZ", False) else timezone.now()
-            ruta_relativa = f"pdf/{ahora.strftime('%Y/%m/%d')}/{nombre_fisico}"
-
-            from django.core.files.storage import default_storage
-            nombre_guardado = default_storage.save(ruta_relativa, nuevo_archivo)
-
-            doc.uuid = doc_uuid
-            doc.nombre_original = PDFService.sanitizar_nombre(nuevo_archivo.name)
-            doc.nombre_archivo_fisico = nombre_fisico
-            doc.ruta_archivo = nombre_guardado
-            doc.archivo = nombre_guardado
-            doc.tamanio = nuevo_archivo.size
-            doc.hash_sha256 = hash_sha256
-            doc.subido_por = user
-            doc.save()
-
-            from usuarios.auditoria import registrar
-            registrar("Documento actualizado", modulo="Gestión Documental", detalle={
-                "proceso_id": proceso.id, "documento_id": doc.id, "archivo_fisico": nombre_fisico,
-            })
-
+            PDFService.retirar(doc, user, nuevo_archivo)
             messages.success(request, f"El documento fue actualizado y sustituido correctamente.")
         except PDFValidationError as e:
             messages.error(request, f"Error de validación: {e.message}")
@@ -853,23 +862,18 @@ def reemplazar_documento(request, pk):
 
 @login_required
 def eliminar_documento(request, pk):
-    doc = get_object_or_404(DocumentoProceso, pk=pk)
+    doc = get_object_or_404(DocumentoProceso, pk=pk, estado="activo")
     proceso = doc.proceso
     user = request.user
 
-    puede = es_admin_juridico(user) or (es_abogado(user) and (proceso.abogado_responsable_id == user.id or doc.subido_por_id == user.id))
+    puede = es_admin_juridico(user) or (es_abogado(user) and proceso.abogado_responsable_id == user.id)
     if not puede:
         messages.error(request, "No tienes permiso para eliminar documentos de este proceso.")
         return redirect(proceso.get_absolute_url())
 
     if request.method == "POST":
         nombre = doc.nombre_documento or doc.descripcion or doc.nombre_original
-        if doc.archivo and doc.archivo.storage.exists(doc.archivo.name):
-            try:
-                doc.archivo.delete(save=False)
-            except Exception:
-                pass
-        doc.delete()
+        PDFService.retirar(doc, user)
         messages.success(request, f"El documento '{nombre}' fue eliminado correctamente.")
 
     return redirect(proceso.get_absolute_url())
