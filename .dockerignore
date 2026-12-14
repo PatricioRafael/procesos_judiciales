@@ -63,3 +63,4 @@ secretos/
 **/secrets/
 **/secretos/
 **/*.secret
+!deploy/roles.sql

@@ -146,7 +146,7 @@
         }
 
         .sidebar-nav { flex: 1; }
-        .sidebar-nav a {
+        .sidebar-nav a, .sidebar-footer .accion-cuenta {
             display: flex;
             align-items: center;
             gap: 0.75rem;
@@ -159,7 +159,7 @@
             text-decoration: none;
             transition: all 0.15s ease;
         }
-        .sidebar-nav a:hover {
+        .sidebar-nav a:hover, .sidebar-footer .accion-cuenta:is(:hover, :focus-visible) {
             background: #f1f5f9;
             color: var(--color-red);
             transform: translateX(3px);
@@ -170,7 +170,7 @@
             font-weight: 600;
             box-shadow: 0 3px 8px rgba(139, 0, 0, 0.25);
         }
-        .sidebar-nav a i {
+        .sidebar-nav a i, .sidebar-footer .accion-cuenta i {
             font-size: 1.1rem;
             width: 1.3rem;
             text-align: center;
@@ -190,11 +190,14 @@
             padding-top: 0.75rem;
             margin-top: 0.5rem;
         }
-        .sidebar-footer a, .sidebar-footer button {
-            transition: color 0.15s ease;
+        .sidebar-footer .accion-cuenta {
+            width: 100%;
+            border: 0;
+            background: transparent;
+            text-align: left;
         }
-        .sidebar-footer button:hover {
-            color: var(--color-red) !important;
+        .sidebar-footer .accion-cuenta:focus-visible {
+            outline: 2px solid var(--color-red);
         }
 
         /* Botón hamburguesa móvil */
@@ -673,11 +676,13 @@
     </nav>
 
     <div class="sidebar-footer">
-        <a href="{% url 'cambiar_clave' %}" class="d-block mb-2">Cambiar contraseña</a>
+        <a href="{% url 'cambiar_clave' %}" class="accion-cuenta">
+            <i class="bi bi-key" aria-hidden="true"></i> Cambiar contraseña
+        </a>
         <form method="post" action="{% url 'logout' %}">
             {% csrf_token %}
-            <button type="submit" class="btn btn-link p-0 text-decoration-none w-100 text-start" style="color: var(--color-gray); display:flex; align-items:center; gap:.6rem; padding:.5rem .75rem !important; font-size:.9rem;">
-                <i class="bi bi-box-arrow-right"></i> Cerrar Sesión
+            <button type="submit" class="accion-cuenta">
+                <i class="bi bi-box-arrow-right" aria-hidden="true"></i> Cerrar sesión
             </button>
         </form>
     </div>

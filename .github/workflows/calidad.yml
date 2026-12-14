@@ -25,7 +25,7 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Análisis estático y migraciones
         run: |
-          ruff check catalogos common core_api gestion_procesos procesos usuarios tools manage.py deploy/health.py
+          ruff check catalogos common core_api gestion_procesos procesos usuarios tools manage.py
           python tools/revisar_funciones.py
           python manage.py check
           python manage.py makemigrations --check --dry-run

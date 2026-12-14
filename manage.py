@@ -6,7 +6,7 @@ import sys
 
 def main():
     """Run administrative tasks."""
-    modulo = "gestion_procesos.config.production"
+    modulo = "gestion_procesos.settings"
     if sys.argv[1:2] == ["test"]:
         modulo = "gestion_procesos.test_settings"
     elif "--deploy" not in sys.argv and "DJANGO_SETTINGS_MODULE" not in os.environ:

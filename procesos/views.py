@@ -581,16 +581,16 @@ def exportar_excel(request):
 @login_required
 def exportar_pdf(request):
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import landscape, letter
+    from procesos.services.informes import documento, parrafo
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
+    from reportlab.platypus import Table, TableStyle, Paragraph
 
     procesos = _filtrar_procesos(request)
 
     response = HttpResponse(content_type="application/pdf")
     response["Content-Disposition"] = 'inline; filename="procesos.pdf"'
 
-    doc = SimpleDocTemplate(response, pagesize=landscape(letter))
+    doc = documento(response, horizontal=True)
     estilos = getSampleStyleSheet()
     estilo_celda = ParagraphStyle("celda", parent=estilos["Normal"], fontSize=8, leading=10)
     estilo_encabezado = ParagraphStyle("encabezado", parent=estilos["Normal"], fontSize=8, leading=10, textColor=colors.white, fontName="Helvetica-Bold")
@@ -604,22 +604,21 @@ def exportar_pdf(request):
         activa = p.primera_activa
         pasiva = p.primera_pasiva
         datos.append([
-            Paragraph(p.nro_correlativo, estilo_celda),
-            Paragraph(p.nurej or "-", estilo_celda),
-            Paragraph(p.categoria.nombre, estilo_celda),
-            Paragraph(activa.parte.nombre if activa else "-", estilo_celda),
-            Paragraph(pasiva.parte.nombre if pasiva else "-", estilo_celda),
-            Paragraph(p.juzgado.nombre, estilo_celda),
-            Paragraph(p.estado_actual.nombre, estilo_celda),
+            parrafo(p.nro_correlativo, estilo_celda),
+            parrafo(p.nurej or "-", estilo_celda),
+            parrafo(p.categoria.nombre, estilo_celda),
+            parrafo(activa.parte.nombre if activa else "-", estilo_celda),
+            parrafo(pasiva.parte.nombre if pasiva else "-", estilo_celda),
+            parrafo(p.juzgado.nombre, estilo_celda),
+            parrafo(p.estado_actual.nombre, estilo_celda),
         ])
 
-    anchos = [0.4 * 72, 0.9 * 72, 1.1 * 72, 2.3 * 72, 2.3 * 72, 1.7 * 72, 1.3 * 72]
+    anchos = [(doc.width - 12) * peso / 100 for peso in (8, 11, 12, 19, 19, 17, 14)]
 
-    tabla = Table(datos, colWidths=anchos, repeatRows=1)
+    tabla = Table(datos, colWidths=anchos, repeatRows=1, splitInRow=1)
     tabla.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1c1917")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#8b0000")),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e5e7eb")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f9f8f6")]),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
@@ -633,10 +632,10 @@ def exportar_pdf(request):
 @login_required
 def exportar_proceso_pdf(request, pk):
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import letter
+    from procesos.services.informes import documento, parrafo
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import cm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
     proceso = get_object_or_404(
         procesos_visibles(request.user).select_related("categoria", "juzgado", "estado_actual", "abogado_responsable")
@@ -647,30 +646,29 @@ def exportar_proceso_pdf(request, pk):
     response = HttpResponse(content_type="application/pdf")
     response["Content-Disposition"] = f'inline; filename="proceso_{proceso.nro_correlativo}.pdf"'
 
-    doc = SimpleDocTemplate(response, pagesize=letter, topMargin=2 * cm, bottomMargin=2 * cm)
+    doc = documento(response)
     estilos = getSampleStyleSheet()
     estilo_celda = ParagraphStyle("celda", parent=estilos["Normal"], fontSize=9, leading=12)
     estilo_etiqueta = ParagraphStyle("etiqueta", parent=estilos["Normal"], fontSize=9, leading=12, textColor=colors.white, fontName="Helvetica-Bold")
     elementos = []
 
-    elementos.append(Paragraph("Gobernación Autónoma Departamental de Potosí", estilos["Heading2"]))
-    elementos.append(Paragraph(f"Expediente Nº {proceso.nro_correlativo} — {proceso.categoria.nombre}", estilos["Title"]))
+    elementos.append(parrafo(f"Expediente Nº {proceso.nro_correlativo} — {proceso.categoria.nombre}", estilos["Title"]))
     elementos.append(Spacer(1, 12))
 
     partes_activas = ", ".join(pp.parte.nombre for pp in proceso.partes.all() if pp.rol == ProcesoParte.Rol.ACTIVA) or "-"
     partes_pasivas = ", ".join(pp.parte.nombre for pp in proceso.partes.all() if pp.rol == ProcesoParte.Rol.PASIVA) or "-"
 
     datos_generales = [
-        [Paragraph("NUREJ", estilo_etiqueta), Paragraph(proceso.nurej or "Sin asignar", estilo_celda)],
-        [Paragraph("Juzgado", estilo_etiqueta), Paragraph(proceso.juzgado.nombre, estilo_celda)],
-        [Paragraph("Estado actual", estilo_etiqueta), Paragraph(proceso.estado_actual.nombre, estilo_celda)],
-        [Paragraph("Demandante", estilo_etiqueta), Paragraph(partes_activas, estilo_celda)],
-        [Paragraph("Demandado", estilo_etiqueta), Paragraph(partes_pasivas, estilo_celda)],
-        [Paragraph("Abogado a cargo", estilo_etiqueta), Paragraph(proceso.abogado_a_cargo or "Sin asignar", estilo_celda)],
+        [Paragraph("NUREJ", estilo_etiqueta), parrafo(proceso.nurej or "Sin asignar", estilo_celda)],
+        [Paragraph("Juzgado", estilo_etiqueta), parrafo(proceso.juzgado.nombre, estilo_celda)],
+        [Paragraph("Estado actual", estilo_etiqueta), parrafo(proceso.estado_actual.nombre, estilo_celda)],
+        [Paragraph("Demandante", estilo_etiqueta), parrafo(partes_activas, estilo_celda)],
+        [Paragraph("Demandado", estilo_etiqueta), parrafo(partes_pasivas, estilo_celda)],
+        [Paragraph("Abogado a cargo", estilo_etiqueta), parrafo(proceso.abogado_a_cargo or "Sin asignar", estilo_celda)],
     ]
-    tabla_general = Table(datos_generales, colWidths=[4 * cm, 12 * cm])
+    tabla_general = Table(datos_generales, colWidths=[4 * cm, 12 * cm], splitInRow=1)
     tabla_general.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#1c1917")),
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#8b0000")),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e5e7eb")),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
@@ -688,12 +686,12 @@ def exportar_proceso_pdf(request, pk):
             fecha = h.fecha_modificacion or h.creado_en.date()
             datos_historial.append([
                 Paragraph(fecha.strftime("%d/%m/%Y"), estilo_celda),
-                Paragraph(h.estado_nuevo.nombre, estilo_celda),
-                Paragraph(h.observacion or "", estilo_celda),
+                parrafo(h.estado_nuevo.nombre, estilo_celda),
+                parrafo(h.observacion or "", estilo_celda),
             ])
-        tabla_historial = Table(datos_historial, colWidths=[2.5 * cm, 3.5 * cm, 10 * cm], repeatRows=1)
+        tabla_historial = Table(datos_historial, colWidths=[2.5 * cm, 3.5 * cm, 10 * cm], repeatRows=1, splitInRow=1)
         tabla_historial.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1c1917")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#8b0000")),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e5e7eb")),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
