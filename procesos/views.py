@@ -13,7 +13,7 @@ from django.views.generic import CreateView, DetailView, FormView, ListView, Tem
 from django.db.models import Count
 
 from catalogos.models import Categoria, EstadoProceso, Juzgado, TipoProceso
-from catalogos.utils import obtener_o_crear_juzgado, obtener_o_crear_parte, obtener_o_crear_tipo_proceso
+from catalogos.utils import bloquear_partes, obtener_o_crear_juzgado, obtener_o_crear_parte, obtener_o_crear_tipo_proceso
 from common.mixins import aplicar_clases_bootstrap
 from procesos.forms import AccionFuturaForm, EventoForm, HistorialEstadoForm, ProcesoForm
 from procesos.models import DetalleContrato, DocumentoProceso, Evento, HistorialEstado, Proceso, ProcesoParte
@@ -101,18 +101,22 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
             fecha_registro=datos.get("fecha_registro") or date.today(),
         )
 
-        for nombre_activa in getattr(form, "partes_activas_lista", []):
+        activas = form.partes_activas_lista
+        entidad = "Gobierno Autónomo Departamental de Potosí"
+        pasivas = [entidad] if datos["categoria"].nombre == "Contencioso" else form.partes_pasivas_lista
+        bloquear_partes(activas + pasivas)
+        for nombre_activa in activas:
             parte = obtener_o_crear_parte(nombre_activa)
             if parte:
                 ProcesoParte.objects.get_or_create(proceso=proceso, parte=parte, rol=ProcesoParte.Rol.ACTIVA)
 
         if datos["categoria"].nombre == "Contencioso":
-            parte = obtener_o_crear_parte("Gobierno Autónomo Departamental de Potosí")
+            parte = obtener_o_crear_parte(entidad)
             ProcesoParte.objects.get_or_create(proceso=proceso, parte=parte, rol=ProcesoParte.Rol.PASIVA)
             if datos.get("proyecto_motivo"):
                 DetalleContrato.objects.create(proceso=proceso, proyecto=datos["proyecto_motivo"])
         else:
-            for nombre_pasiva in getattr(form, "partes_pasivas_lista", []):
+            for nombre_pasiva in pasivas:
                 parte = obtener_o_crear_parte(nombre_pasiva)
                 if parte:
                     ProcesoParte.objects.get_or_create(proceso=proceso, parte=parte, rol=ProcesoParte.Rol.PASIVA)
@@ -136,10 +140,14 @@ class ProcesoCreateView(LoginRequiredMixin, UserPassesTestMixin, FormView):
         return redirect(proceso.get_absolute_url())
 
 
+def _partes_ordenadas():
+    return Prefetch("partes", queryset=ProcesoParte.objects.select_related("parte").order_by("pk"))
+
+
 def _filtrar_procesos(request):
     qs = procesos_visibles(request.user).select_related(
         "categoria", "juzgado", "estado_actual", "abogado_responsable"
-    ).order_by("-actualizado_en")
+    ).prefetch_related(_partes_ordenadas()).order_by("-actualizado_en", "-pk")
 
     categoria = request.GET.get("categoria")
     estado = request.GET.get("estado")
@@ -187,7 +195,12 @@ class ProcesoDetailView(LoginRequiredMixin, DetailView):
     def get_queryset(self):
         return procesos_visibles(self.request.user).select_related(
             "categoria", "tipo_proceso", "juzgado", "estado_actual", "abogado_responsable"
-        ).prefetch_related("partes__parte", "historial__estado_nuevo", "acciones_futuras", Prefetch("documentos", queryset=DocumentoProceso.objects.filter(estado="activo")))
+        ).prefetch_related(
+            _partes_ordenadas(),
+            Prefetch("historial", queryset=HistorialEstado.objects.select_related("estado_nuevo", "usuario")),
+            "acciones_futuras__responsable", "eventos__creado_por",
+            Prefetch("documentos", queryset=DocumentoProceso.objects.filter(estado="activo").select_related("subido_por")),
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -256,7 +269,7 @@ class ProcesoDetailView(LoginRequiredMixin, DetailView):
                 "usuario": d.subido_por,
             })
 
-        for r in RegistroAuditoria.objects.filter(detalle__proceso_id=proceso.id, accion__in=["Creado Proceso", "Editado Proceso"]):
+        for r in RegistroAuditoria.objects.select_related("usuario").filter(detalle__proceso_id=proceso.id, accion__in=["Creado Proceso", "Editado Proceso"]):
             cambios = (r.detalle or {}).get("cambios", {})
             detalle_texto = "; ".join(
                 f"{etiqueta}: «{c['antes']}» → «{c['ahora']}»" for etiqueta, c in cambios.items()
@@ -386,12 +399,13 @@ class ProcesoDashboardView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         todos = procesos_visibles(self.request.user)
-        total = todos.count() or 1
-
-        ctx["total_procesos"] = todos.count()
-        ctx["total_activos"] = todos.filter(activo=True).count()
-        ctx["casos_apelacion"] = todos.filter(estado_actual__nombre__icontains="apelación").count()
-        ctx["procesos_concluidos"] = todos.filter(estado_actual__es_final=True).count()
+        ctx.update(todos.aggregate(
+            total_procesos=Count("pk"),
+            total_activos=Count("pk", filter=Q(activo=True)),
+            casos_apelacion=Count("pk", filter=Q(estado_actual__nombre__icontains="apelación")),
+            procesos_concluidos=Count("pk", filter=Q(estado_actual__es_final=True)),
+        ))
+        total = ctx["total_procesos"] or 1
 
         from procesos.models import AccionFutura
         ctx["tareas_pendientes"] = AccionFutura.objects.filter(proceso__in=todos, completada=False).count()
@@ -436,12 +450,12 @@ class ProcesoDashboardView(LoginRequiredMixin, TemplateView):
 
         ctx["ultimos_procesos"] = (
             todos.select_related("categoria", "estado_actual", "juzgado")
-            .order_by("-creado_en")[:5]
+            .prefetch_related(_partes_ordenadas()).order_by("-creado_en", "-pk")[:5]
         )
         ctx["proximas_acciones"] = (
             AccionFutura.objects.filter(proceso__in=todos, completada=False)
             .select_related("proceso")
-            .order_by("fecha_limite")[:5]
+            .order_by("fecha_limite", "pk")[:5]
         )
 
         return ctx
@@ -528,15 +542,23 @@ def exportar_excel(request):
 
     procesos = _filtrar_procesos(request)
 
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Procesos"
+    from openpyxl.cell import WriteOnlyCell
+
+    wb = openpyxl.Workbook(write_only=True)
+    ws = wb.create_sheet("Procesos")
+    cantidad = 0
+
+    def texto(valor):
+        celda = WriteOnlyCell(ws, value=valor)
+        celda.data_type = "s"
+        return celda
     ws.append(["Nº", "NUREJ", "Categoría", "Demandante", "Demandado", "Juzgado", "Estado", "Responsable"])
 
-    for p in procesos:
-        activa = p.partes_activas.first()
-        pasiva = p.partes_pasivas.first()
-        ws.append([
+    for p in procesos.iterator(chunk_size=500):
+        activa = p.primera_activa
+        pasiva = p.primera_pasiva
+        cantidad += 1
+        ws.append([texto(valor) for valor in (
             p.nro_correlativo,
             p.nurej or "",
             p.categoria.nombre,
@@ -545,12 +567,12 @@ def exportar_excel(request):
             p.juzgado.nombre,
             p.estado_actual.nombre,
             p.abogado_responsable.get_full_name() if p.abogado_responsable else "",
-        ])
+        )])
 
     response = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     response["Content-Disposition"] = 'attachment; filename="procesos.xlsx"'
     wb.save(response)
-    registrar("Exportación Excel", "Procesos", {"cantidad": len(procesos)})
+    registrar("Exportación Excel", "Procesos", {"cantidad": cantidad})
     return response
 
 
@@ -577,9 +599,9 @@ def exportar_pdf(request):
     encabezados = ["Nº", "NUREJ", "Categoría", "Demandante", "Demandado", "Juzgado", "Estado"]
     datos = [[Paragraph(h, estilo_encabezado) for h in encabezados]]
 
-    for p in procesos:
-        activa = p.partes_activas.first()
-        pasiva = p.partes_pasivas.first()
+    for p in procesos.iterator(chunk_size=500):
+        activa = p.primera_activa
+        pasiva = p.primera_pasiva
         datos.append([
             Paragraph(p.nro_correlativo, estilo_celda),
             Paragraph(p.nurej or "-", estilo_celda),
@@ -618,7 +640,7 @@ def exportar_proceso_pdf(request, pk):
 
     proceso = get_object_or_404(
         procesos_visibles(request.user).select_related("categoria", "juzgado", "estado_actual", "abogado_responsable")
-        .prefetch_related("partes__parte", "historial__estado_nuevo", "acciones_futuras"),
+        .prefetch_related(_partes_ordenadas(), "historial__estado_nuevo", "acciones_futuras"),
         pk=pk,
     )
 
@@ -635,8 +657,8 @@ def exportar_proceso_pdf(request, pk):
     elementos.append(Paragraph(f"Expediente Nº {proceso.nro_correlativo} — {proceso.categoria.nombre}", estilos["Title"]))
     elementos.append(Spacer(1, 12))
 
-    partes_activas = ", ".join(pp.parte.nombre for pp in proceso.partes_activas) or "-"
-    partes_pasivas = ", ".join(pp.parte.nombre for pp in proceso.partes_pasivas) or "-"
+    partes_activas = ", ".join(pp.parte.nombre for pp in proceso.partes.all() if pp.rol == ProcesoParte.Rol.ACTIVA) or "-"
+    partes_pasivas = ", ".join(pp.parte.nombre for pp in proceso.partes.all() if pp.rol == ProcesoParte.Rol.PASIVA) or "-"
 
     datos_generales = [
         [Paragraph("NUREJ", estilo_etiqueta), Paragraph(proceso.nurej or "Sin asignar", estilo_celda)],

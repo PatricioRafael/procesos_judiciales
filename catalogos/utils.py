@@ -1,4 +1,5 @@
 import re
+from django.db import connection, transaction
 
 # Palabras que indican que el nombre corresponde a una persona jurídica
 # (empresa, institución u organización), no a una persona natural.
@@ -33,12 +34,28 @@ def normalizar_mayusculas(texto):
     return normalizar(texto).upper()
 
 
+def bloquear_partes(nombres):
+    """Serializa búsquedas por nombre sin imponer identidad única a homónimos."""
+    if connection.vendor == "postgresql":
+        if not connection.in_atomic_block:
+            raise RuntimeError("Se requiere una transacción para reservar las partes.")
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT pg_advisory_xact_lock(clave)
+                FROM (SELECT DISTINCT hashtextextended(nombre, 73571) AS clave
+                      FROM unnest(%s::text[]) AS nombres(nombre)) AS claves
+                ORDER BY clave
+            """, [[normalizar_mayusculas(n) for n in nombres]])
+
+
+@transaction.atomic
 def obtener_o_crear_parte(nombre):
     from catalogos.models import Parte
 
     nombre = normalizar_mayusculas(nombre)
     if not nombre:
         return None
+    bloquear_partes([nombre])
     existente = Parte.objects.filter(nombre__iexact=nombre).first()
     if existente:
         return existente
@@ -49,10 +66,7 @@ def obtener_o_crear_juzgado(nombre):
     from catalogos.models import Juzgado
 
     nombre = normalizar_mayusculas(nombre) or "SIN ESPECIFICAR"
-    existente = Juzgado.objects.filter(nombre__iexact=nombre).first()
-    if existente:
-        return existente
-    return Juzgado.objects.create(nombre=nombre)
+    return Juzgado.objects.get_or_create(nombre__iexact=nombre, defaults={"nombre": nombre})[0]
 
 
 def obtener_o_crear_tipo_proceso(categoria, nombre):
@@ -61,7 +75,6 @@ def obtener_o_crear_tipo_proceso(categoria, nombre):
     nombre = normalizar_mayusculas(nombre)
     if not nombre:
         return None
-    existente = TipoProceso.objects.filter(categoria=categoria, nombre__iexact=nombre).first()
-    if existente:
-        return existente
-    return TipoProceso.objects.create(categoria=categoria, nombre=nombre)
+    return TipoProceso.objects.get_or_create(
+        categoria=categoria, nombre__iexact=nombre, defaults={"nombre": nombre}
+    )[0]

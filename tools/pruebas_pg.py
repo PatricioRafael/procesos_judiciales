@@ -54,11 +54,61 @@ def main(binarios):
             )
             django.setup()
             call_command("migrate", interactive=False, verbosity=0)
+            call_command("configurar_permisos")
+            call_command("configurar_permisos")  # Verificar idempotencia.
             db = connections["default"]
             db.close()
             db.settings_dict.update(USER="judicial_app", PASSWORD=env["APP_PASSWORD"])
             call_command("verificar_rol")
-            from catalogos.models import Categoria
+            from django.db import DatabaseError, transaction
+            from django.contrib.auth.models import User
+            from django.test import Client
+            from catalogos.models import Categoria, Juzgado, EstadoProceso
+            from procesos.models import Proceso
+            from usuarios.models import RegistroAuditoria
+
+            usuario = User.objects.create_user("pruebas_rol")
+            cliente = Client()
+            cliente.force_login(usuario, backend="django.contrib.auth.backends.ModelBackend")
+            if cliente.get("/procesos/dashboard/").status_code != 200:
+                raise RuntimeError("El rol de ejecución no puede abrir el panel.")
+            Proceso.objects.create(
+                categoria=Categoria.objects.create(nombre="Civil"), nro_correlativo="1",
+                estado_actual=EstadoProceso.objects.create(nombre="Inicial"),
+                juzgado=Juzgado.objects.create(nombre="Primero"), abogado_responsable=usuario,
+            )
+            if not RegistroAuditoria.objects.filter(accion="Creado Proceso").exists():
+                raise RuntimeError("No se registró el alta.")
+            cliente.logout()
+
+            def exigir_denegacion(sql):
+                try:
+                    with transaction.atomic():
+                        with db.cursor() as cursor:
+                            cursor.execute(sql)
+                        raise RuntimeError("Se admitió una operación prohibida.")
+                except DatabaseError as exc:
+                    if getattr(exc.__cause__, "pgcode", None) not in ("42501", "25006"):
+                        raise
+
+            # Ninguna sentencia afecta filas, incluso si el permiso es incorrecto.
+            for sql in (
+                "UPDATE usuarios_registroauditoria SET accion = accion WHERE false",
+                "DELETE FROM procesos_historialestado WHERE false",
+                "DELETE FROM procesos_versiondocumento WHERE false",
+                "DELETE FROM procesos_proceso WHERE false",
+                "DELETE FROM django_migrations WHERE false",
+            ):
+                exigir_denegacion(sql)
+            db.close()
+            db.settings_dict.update(USER="judicial_respaldo", PASSWORD=env["BACKUP_PASSWORD"])
+            with db.cursor() as cursor:
+                from common.permisos_pg import verificar_identidad
+                verificar_identidad(cursor, "judicial_respaldo")
+            exigir_denegacion("DELETE FROM catalogos_categoria WHERE false")
+            db.close()
+            db.settings_dict.update(USER="judicial_app", PASSWORD=env["APP_PASSWORD"])
+            print("Panel, alta, auditoría y seis denegaciones de escritura verificados.", flush=True)
             Categoria.objects.create(nombre="Prueba")
             db.close()
             copia = directorio / "prueba.dump"
@@ -73,7 +123,7 @@ def main(binarios):
                 raise RuntimeError("Restauración incompleta")
             print("Roles y restauración de registro sintético verificados.", flush=True)
             db.settings_dict.update(USER="qa", PASSWORD=env["PGPASSWORD"])
-            call_command("test", "procesos", "usuarios", "catalogos", "core_api", interactive=False)
+            call_command("test", "procesos", "usuarios", "catalogos", "core_api", "common", interactive=False)
         finally:
             ejecutar("pg_ctl", "-D", datos, "-m", "fast", "-w", "stop")
 

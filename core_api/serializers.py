@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
+from catalogos.utils import normalizar_mayusculas
 from usuarios.models import es_admin_juridico
 from procesos.acceso import procesos_visibles
 
@@ -26,13 +27,32 @@ class CategoriaSerializer(serializers.ModelSerializer):
         fields = ["id", "nombre", "orden"]
 
 
-class TipoProcesoSerializer(serializers.ModelSerializer):
+class NombreCatalogoMixin:
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        nombre = attrs.get("nombre", getattr(self.instance, "nombre", ""))
+        if "nombre" in attrs:
+            nombre = attrs["nombre"] = normalizar_mayusculas(nombre)
+            if len(nombre) > 255:
+                raise serializers.ValidationError({"nombre": "El nombre normalizado excede 255 caracteres."})
+        qs = self.Meta.model.objects.filter(nombre__iexact=nombre)
+        if self.Meta.model is TipoProceso:
+            categoria = attrs.get("categoria", getattr(self.instance, "categoria", None))
+            qs = qs.filter(categoria=categoria)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError({"nombre": "El nombre ya existe en este catálogo."})
+        return attrs
+
+
+class TipoProcesoSerializer(NombreCatalogoMixin, serializers.ModelSerializer):
     class Meta:
         model = TipoProceso
         fields = ["id", "nombre", "categoria"]
 
 
-class JuzgadoSerializer(serializers.ModelSerializer):
+class JuzgadoSerializer(NombreCatalogoMixin, serializers.ModelSerializer):
     class Meta:
         model = Juzgado
         fields = ["id", "nombre", "tipo"]

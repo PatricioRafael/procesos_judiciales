@@ -162,7 +162,7 @@
                                 <div class="small text-muted-gadp">{{ p.categoria.nombre }}</div>
                             </td>
                             <td>
-                                {% with activa=p.partes_activas.first pasiva=p.partes_pasivas.first %}
+                                {% with activa=p.primera_activa pasiva=p.primera_pasiva %}
                                 <div class="small fw-semibold">{{ activa.parte.nombre|default:"GADP" }}</div>
                                 <div class="small text-muted-gadp">vs. {{ pasiva.parte.nombre|default:"—" }}</div>
                                 {% endwith %}

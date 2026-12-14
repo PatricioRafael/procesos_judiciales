@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Upper
 
 
 class Categoria(models.Model):
@@ -24,6 +25,9 @@ class TipoProceso(models.Model):
         verbose_name = "Tipo de proceso"
         verbose_name_plural = "Tipos de proceso"
         unique_together = ("categoria", "nombre")
+        constraints = [
+            models.UniqueConstraint("categoria", Upper("nombre"), name="tipo_categoria_nombre_ci"),
+        ]
         ordering = ["categoria", "nombre"]
 
     def __str__(self):
@@ -44,6 +48,7 @@ class Juzgado(models.Model):
     class Meta:
         verbose_name = "Juzgado"
         verbose_name_plural = "Juzgados"
+        constraints = [models.UniqueConstraint(Upper("nombre"), name="juzgado_nombre_ci")]
         ordering = ["nombre"]
 
     def __str__(self):
@@ -77,6 +82,7 @@ class Parte(models.Model):
     class Meta:
         verbose_name = "Parte procesal"
         verbose_name_plural = "Partes procesales"
+        indexes = [models.Index(Upper("nombre"), name="parte_nombre_ci")]
         ordering = ["nombre"]
 
     def __str__(self):

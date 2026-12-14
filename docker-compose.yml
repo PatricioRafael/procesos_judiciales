@@ -1,7 +1,15 @@
 x-django: &django
+  DJANGO_SETTINGS_MODULE: gestion_procesos.config.production
+  CLAMAV_HOST: antivirus
+  CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
+  HSTS_INCLUDE_SUBDOMAINS: ${HSTS_INCLUDE_SUBDOMAINS:-False}
+  HSTS_PRELOAD: ${HSTS_PRELOAD:-False}
+  SESSION_IDLE_TIMEOUT: ${SESSION_IDLE_TIMEOUT:-1800}
   DEBUG: "False"
   SECRET_KEY: ${SECRET_KEY:?Defina SECRET_KEY}
   ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Defina ALLOWED_HOSTS}
+  # Solo para la red de datos local del mismo host. PostgreSQL externo exige TLS.
+  DB_SSLMODE: disable
   DB_HOST: db
   DB_PORT: "5432"
   DB_NAME: ${DB_NAME:?Defina DB_NAME}
@@ -29,7 +37,7 @@ services:
 
   migrate:
     build: .
-    command: ["python", "manage.py", "migrate", "--noinput"]
+    command: ["migrar_y_autorizar"]
     restart: "no"
     environment:
       <<: *django
@@ -58,8 +66,8 @@ services:
     environment:
       <<: *django
       DB_USER: judicial_app
+      DB_CONN_MAX_AGE: ${DB_CONN_MAX_AGE:-60}
       DB_PASSWORD: ${DB_PASSWORD:?}
-      CLAMAV_HOST: antivirus
       TRUST_TLS_PROXY: "True"
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       EMAIL_HOST: ${EMAIL_HOST:-}

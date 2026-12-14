@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from django.db.models import Count, Q
 
 DIAS_AVISO = 7
 
@@ -30,7 +31,9 @@ def notificaciones(request):
     acciones = AccionFutura.objects.filter(
         proceso__in=procesos_visibles(request.user), completada=False, fecha_limite__isnull=False, fecha_limite__lte=limite
     ).select_related("proceso")
-    for a in acciones:
+    urgencia = hoy + timedelta(days=3)
+    resumen_tareas = acciones.aggregate(total=Count("pk"), urgentes=Count("pk", filter=Q(fecha_limite__lte=urgencia)))
+    for a in acciones.order_by("fecha_limite", "pk")[:10]:
         tipo, texto_urgencia = _clasificar(a.fecha_limite, hoy)
         items.append({
             "texto": a.descripcion,
@@ -42,7 +45,8 @@ def notificaciones(request):
         })
 
     eventos = eventos_visibles(request.user).filter(fecha__lte=limite, fecha__gte=hoy - timedelta(days=1)).select_related("proceso")
-    for e in eventos:
+    resumen_eventos = eventos.aggregate(total=Count("pk"), urgentes=Count("pk", filter=Q(fecha__lte=urgencia)))
+    for e in eventos.order_by("fecha", "hora", "pk")[:10]:
         tipo, texto_urgencia = _clasificar(e.fecha, hoy)
         items.append({
             "texto": e.titulo,
@@ -56,10 +60,9 @@ def notificaciones(request):
     orden_urgencia = {"vencido": 0, "hoy": 1, "urgente": 2, "proximo": 3}
     items.sort(key=lambda x: (orden_urgencia[x["tipo"]], x["fecha"]))
 
-    urgentes = [i for i in items if i["tipo"] in ("vencido", "hoy", "urgente")]
 
     return {
         "notificaciones_lista": items[:10],
-        "notificaciones_total": len(items),
-        "notificaciones_urgentes": len(urgentes),
+        "notificaciones_total": resumen_tareas["total"] + resumen_eventos["total"],
+        "notificaciones_urgentes": resumen_tareas["urgentes"] + resumen_eventos["urgentes"],
     }

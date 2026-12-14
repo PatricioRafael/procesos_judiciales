@@ -1,3 +1,5 @@
+from time import time
+
 from django.conf import settings
 from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
 from django.db.models.signals import post_save
@@ -16,6 +18,8 @@ def crear_perfil(sender, instance, created, **kwargs):
 
 @receiver(user_logged_in)
 def registrar_login(sender, request, user, **kwargs):
+    if request is not None and settings.SESSION_IDLE_TIMEOUT:
+        request.session["ultima_actividad"] = int(time())
     RegistroAuditoria.objects.create(
         usuario=user, usuario_texto=user.username, accion="Inicio de sesión",
         modulo="Login Global", ip_address=get_client_ip(request), estado=RegistroAuditoria.Estado.EXITO,

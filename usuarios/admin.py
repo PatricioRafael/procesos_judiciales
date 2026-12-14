@@ -12,6 +12,10 @@ class PerfilInline(admin.StackedInline):
 
 
 class UserAdmin(DjangoUserAdmin):
+    def has_delete_permission(self, request, obj=None):
+        # La baja es lógica para preservar los vínculos históricos.
+        return False
+
     inlines = (PerfilInline,)
     list_display = ("username", "get_full_name", "email", "get_rol", "is_active", "is_superuser")
 
@@ -47,4 +51,4 @@ class RegistroAuditoriaAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return False

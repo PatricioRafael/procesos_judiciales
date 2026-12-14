@@ -81,6 +81,14 @@ class ProcesoViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset().filter(pk__in=procesos_visibles(self.request.user))
+        if self.action == "list":
+            return qs.order_by("-creado_en", "-pk")
+        qs = qs.select_related("tipo_proceso", "detalle_contrato").prefetch_related(
+            "partes__parte",
+            Prefetch("historial", queryset=HistorialEstado.objects.select_related("estado_nuevo", "usuario")),
+            Prefetch("acciones_futuras", queryset=AccionFutura.objects.select_related("responsable")),
+            Prefetch("documentos", queryset=DocumentoProceso.objects.filter(estado="activo")),
+        )
         if self.action in ("update", "partial_update"):
             return qs.select_for_update(of=("self",))
         return qs
@@ -96,8 +104,8 @@ class ProcesoViewSet(viewsets.ModelViewSet):
 
 
     queryset = Proceso.objects.select_related(
-        "categoria", "tipo_proceso", "juzgado", "estado_actual", "abogado_responsable"
-    ).prefetch_related("partes__parte", "historial", "acciones_futuras", Prefetch("documentos", queryset=DocumentoProceso.objects.filter(estado="activo")), "detalle_contrato")
+        "categoria", "juzgado", "estado_actual", "abogado_responsable"
+    )
     permission_classes = [PermisoProceso]
     filterset_fields = ["categoria", "estado_actual", "juzgado", "abogado_responsable", "activo"]
     search_fields = ["nro_correlativo", "nurej"]

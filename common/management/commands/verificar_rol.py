@@ -1,17 +1,15 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
+from common.permisos_pg import verificar_identidad, verificar_tablas
+
 
 class Command(BaseCommand):
-    help = "Rechaza el arranque web con un rol administrativo."
+    help = "Rechaza una identidad de ejecución o permisos incompatibles."
 
     def handle(self, *args, **options):
+        if connection.vendor != "postgresql":
+            raise CommandError("Se requiere PostgreSQL.")
         with connection.cursor() as cursor:
-            cursor.execute("""
-                SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
-                       OR has_schema_privilege(current_user, 'public', 'CREATE')
-                       OR current_user <> 'judicial_app'
-                FROM pg_roles WHERE rolname = current_user
-            """)
-            if cursor.fetchone() != (False,):
-                raise CommandError("Rol de ejecución inadecuado.")
+            verificar_identidad(cursor, "judicial_app")
+            verificar_tablas(cursor, "judicial_app")

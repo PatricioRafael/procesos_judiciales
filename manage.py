@@ -6,7 +6,13 @@ import sys
 
 def main():
     """Run administrative tasks."""
-    modulo = "gestion_procesos.test_settings" if sys.argv[1:2] == ["test"] else "gestion_procesos.settings"
+    modulo = "gestion_procesos.config.production"
+    if sys.argv[1:2] == ["test"]:
+        modulo = "gestion_procesos.test_settings"
+    elif "--deploy" not in sys.argv and "DJANGO_SETTINGS_MODULE" not in os.environ:
+        from decouple import config
+        if config("DEBUG", default=False, cast=bool):
+            modulo = "gestion_procesos.config.development"
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", modulo)
     try:
         from django.core.management import execute_from_command_line

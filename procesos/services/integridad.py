@@ -1,14 +1,15 @@
 from django.db.models import Max
 from django.db.models.functions import Cast
-from django.db import models, transaction
+from django.db import connection, models, transaction
 
 from catalogos.models import Categoria
 from procesos.models import HistorialEstado, Proceso
 
 
-@transaction.atomic
 def siguiente_correlativo(categoria):
     """El llamador mantiene abierta la transacción hasta insertar el expediente."""
+    if not connection.in_atomic_block:
+        raise transaction.TransactionManagementError("La numeración y el alta deben compartir una transacción.")
     Categoria.objects.select_for_update().get(pk=categoria.pk)
     ultimo = Proceso.objects.filter(
         categoria=categoria, nro_correlativo__regex=r"^[0-9]+$"

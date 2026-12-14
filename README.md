@@ -4,6 +4,13 @@ Sistema en Django para que la Gobernación Autónoma Departamental de Potosí ad
 procesos judiciales: expedientes, historial de actuaciones, acciones futuras, documentos
 adjuntos y un calendario de audiencias/vencimientos.
 
+> **Fase 3 de PostgreSQL**. Lea la [matriz de privilegios, migraciones y mediciones](docs/FASE_3.md).
+> La instalación institucional requiere aplicar los permisos con el migrador y comprobar
+> el rol web. Los usuarios se desactivan y los históricos se conservan.
+>
+> **Fase 2 de seguridad**. Revise la [configuración por ambiente y las pruebas](docs/FASE_2.md).
+> Producción exige variables inyectadas. El archivo local solo se usa en desarrollo.
+>
 > **Fase 1 de seguridad**. Consulte [los cambios y requisitos](docs/FASE_1.md)
 > y [las pruebas](docs/RESULTADOS_FASE_1.md) antes de actualizar. No ejecute Compose
 > sobre volúmenes existentes sin preparar roles, migraciones y respaldos.
@@ -50,7 +57,7 @@ Abre `http://127.0.0.1:8000/`.
 
 ## Variables de entorno
 
-Todas están documentadas con un ejemplo en [`.env.example`](.env.example). El `.env` real
+Consulte [`.env.example`](.env.example) y los [requisitos de producción](docs/FASE_2.md). El `.env` real
 **nunca se sube a git** (ver `.gitignore`) porque contiene contraseñas y claves.
 
 | Variable | Para qué sirve |
@@ -81,7 +88,7 @@ Todas están documentadas con un ejemplo en [`.env.example`](.env.example). El `
 ## Pruebas
 
 ```bash
-python manage.py test
+python manage.py test common procesos usuarios catalogos core_api --settings=gestion_procesos.test_settings
 ```
 
 Sin un módulo de configuración impuesto por el entorno, el comando utiliza SQLite en
@@ -90,9 +97,15 @@ memoria y archivos temporales. La prueba de concurrencia requiere PostgreSQL. El
 
 ## Logs
 
-En producción (`DEBUG=False`), los errores y advertencias quedan en `logs/django.log`
-(se crea solo, no hace falta crearlo a mano) además de mostrarse en consola. Si configuraste
-`ADMIN_EMAIL`, también llega un correo por cada error 500.
+En producción prepare el directorio privado `logs/` con permisos de escritura para Django.
+Los registros de la aplicación usan metadatos limitados en consola y en `logs/django.log`.
+Para alertas por correo configure `ADMIN_EMAIL`, remitente y SMTP con STARTTLS.
+
+## PostgreSQL
+
+Las pruebas locales usan una base independiente. Fuera de Compose, la configuración de producción
+exige TLS con verificación del servidor por defecto. El servicio web de Compose usa la red privada
+local sin cifrado PostgreSQL. Ver [procedimiento de ensayo y límites](docs/FASE_3.md).
 
 ## Despliegue institucional
 

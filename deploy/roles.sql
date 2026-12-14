@@ -12,12 +12,12 @@ GRANT CONNECT ON DATABASE :"base" TO judicial_app, judicial_migrador, judicial_r
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO judicial_migrador;
 GRANT USAGE ON SCHEMA public TO judicial_app, judicial_respaldo;
-ALTER DEFAULT PRIVILEGES FOR ROLE judicial_migrador IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO judicial_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE judicial_migrador IN SCHEMA public
-  GRANT USAGE, SELECT ON SEQUENCES TO judicial_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE judicial_migrador IN SCHEMA public
-  GRANT SELECT ON TABLES TO judicial_respaldo;
-ALTER DEFAULT PRIVILEGES FOR ROLE judicial_migrador IN SCHEMA public
-  GRANT SELECT ON SEQUENCES TO judicial_respaldo;
+-- Las tablas y secuencias se autorizan después de cada migración.
+ALTER ROLE judicial_app IN DATABASE :"base" SET search_path = public;
+ALTER ROLE judicial_migrador IN DATABASE :"base" SET search_path = public;
+ALTER ROLE judicial_respaldo IN DATABASE :"base" SET search_path = public;
+ALTER ROLE judicial_app SET statement_timeout = '60s';
+ALTER ROLE judicial_app SET lock_timeout = '5s';
+ALTER ROLE judicial_app SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE judicial_respaldo SET default_transaction_read_only = on;
 COMMIT;

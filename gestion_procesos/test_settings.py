@@ -1,15 +1,18 @@
-"""Solo para pruebas desechables. Nunca conecta a la base del entorno."""
-import os
+"""Pruebas aisladas. Nunca lee .env ni modifica el entorno del proceso."""
 import secrets
 import tempfile
 
-os.environ.update(DEBUG="True", SECRET_KEY=secrets.token_urlsafe(64), CLAMAV_HOST="",
-                  DB_NAME="test", DB_USER="test", DB_PASSWORD="test", DB_HOST="localhost",
-                  DB_PORT="5432", ALLOWED_HOSTS="testserver,localhost")
-from .settings import *  # noqa: E402,F403
+from .config.base import *  # noqa: F401,F403
 
+DEBUG = False
+SECRET_KEY = secrets.token_urlsafe(64)
+ALLOWED_HOSTS = ["testserver", "localhost"]
+REQUIRE_ADMIN_OTP = False
+REQUIRE_ANTIVIRUS = False
 _temporal = tempfile.TemporaryDirectory(prefix="judicial-tests-")
-MEDIA_ROOT = _temporal.name
+MEDIA_ROOT = Path(_temporal.name) / "media"
+STATIC_ROOT = Path(_temporal.name) / "static"
+STATIC_ROOT.mkdir(exist_ok=True)
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 LOGGING = {}
