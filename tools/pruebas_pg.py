@@ -118,6 +118,8 @@ def main(binarios, age_dir=None):
             db.close()
             db.settings_dict.update(USER="judicial_app", PASSWORD=env["APP_PASSWORD"])
             call_command("verificar_rol")
+            from tools.validar_produccion import ejecutar as validar_produccion
+            validar_produccion(directorio, puerto, env["APP_PASSWORD"])
             from django.contrib.auth.models import User
             from django.test import Client
             from catalogos.models import Categoria, Juzgado, EstadoProceso

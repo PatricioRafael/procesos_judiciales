@@ -77,6 +77,49 @@ class ComposeTest(unittest.TestCase):
         ]:
             self.assertEqual(services[name]["depends_on"][dep]["condition"], condition)
 
+    def test_identidades_y_segmentacion(self):
+        result = self.config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        servicios = json.loads(result.stdout)["services"]
+        for nombre, redes in {
+            "db": {"datos"}, "migrate": {"datos"}, "backup": {"datos"},
+            "web": {"frontal", "datos", "analisis"}, "proxy": {"frontal"},
+            "antivirus": {"analisis"},
+        }.items():
+            servicio = servicios[nombre]
+            self.assertEqual(set(servicio["networks"]), redes)
+            self.assertFalse(servicio.get("privileged"))
+            self.assertFalse(servicio.get("cap_add"))
+            for volumen in servicio.get("volumes", []):
+                self.assertNotIn("docker.sock", volumen["source"])
+                if volumen["type"] == "bind":
+                    self.assertFalse(volumen.get("bind", {}).get("create_host_path", False))
+        for nombre, rol, secreto in [
+            ("web", "judicial_app", "app_password"),
+            ("migrate", "judicial_migrador", "migration_password"),
+        ]:
+            entorno = servicios[nombre]["environment"]
+            self.assertEqual(entorno["DJANGO_SETTINGS_MODULE"], "gestion_procesos.config.production")
+            self.assertEqual(entorno["DEBUG"].lower(), "false")
+            self.assertEqual(entorno["DB_USER"], rol)
+            self.assertEqual(entorno["DB_PASSWORD_FILE"], "/run/secrets/" + secreto)
+            self.assertEqual(entorno["SECRET_KEY_FILE"], "/run/secrets/django_key")
+        self.assertEqual(servicios["backup"]["environment"]["PGUSER"], "judicial_respaldo")
+        self.assertEqual(servicios["web"]["environment"]["TRUST_TLS_PROXY"].lower(), "true")
+        self.assertEqual(servicios["migrate"]["restart"], "no")
+        self.assertEqual(servicios["migrate"]["command"], ["migrar_y_autorizar"])
+
+    def test_persistencia(self):
+        result = self.config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        servicios = json.loads(result.stdout)["services"]
+        montajes = {k: {v["target"]: v for v in s.get("volumes", [])} for k, s in servicios.items()}
+        self.assertEqual(montajes["db"]["/var/lib/postgresql/data"]["source"], "postgres_data")
+        self.assertEqual(montajes["antivirus"]["/var/lib/clamav"]["source"], "firmas")
+        self.assertEqual(montajes["web"]["/app/media"]["source"], montajes["backup"]["/media"]["source"])
+        self.assertFalse(montajes["backup"]["/backups"].get("read_only", False))
+        self.assertTrue(montajes["proxy"]["/etc/nginx/tls"]["read_only"])
+
     def test_lock(self):
         lock = (ROOT / "deploy/requirements.lock").read_text().splitlines()
         for line in lock:
